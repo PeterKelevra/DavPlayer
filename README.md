@@ -23,6 +23,7 @@ Reproductor para iOS/iPadOS al estilo de Infuse o VidHub. Crea un catálogo de p
 scripts/release.sh 0.3.0 "Novedades de la versión"
 ```
 Compila el `.ipa`, crea la release en GitHub y actualiza `source.json`.
+Para solo generar el `.ipa` (en `build/DavPlayer.ipa`, para instalarlo con iloader): `scripts/build-ipa.sh`.
 
 ## Estructura
 

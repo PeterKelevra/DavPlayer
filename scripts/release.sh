@@ -25,10 +25,15 @@ xcodebuild -project DavPlayer.xcodeproj -scheme DavPlayer -configuration Release
   -destination 'generic/platform=iOS' -derivedDataPath build/DerivedData \
   CODE_SIGNING_ALLOWED=NO build -quiet
 
-IPA="build/DavPlayer-$VERSION.ipa"
-rm -rf build/ipa && mkdir -p build/ipa/Payload
-cp -R build/DerivedData/Build/Products/Release-iphoneos/DavPlayer.app build/ipa/Payload/
-(cd build/ipa && zip -qry "../DavPlayer-$VERSION.ipa" Payload)
+# El .ipa con versión (adjunto de la release) se crea en una carpeta temporal;
+# además se actualiza build/DavPlayer.ipa (nombre fijo) para instalar con iloader.
+STAGE="$(mktemp -d)"
+trap 'rm -rf "$STAGE"' EXIT
+IPA="$STAGE/DavPlayer-$VERSION.ipa"
+mkdir -p "$STAGE/Payload"
+cp -R build/DerivedData/Build/Products/Release-iphoneos/DavPlayer.app "$STAGE/Payload/"
+(cd "$STAGE" && zip -qry "DavPlayer-$VERSION.ipa" Payload)
+cp "$IPA" build/DavPlayer.ipa
 SIZE=$(stat -f %z "$IPA")
 echo "▶ $IPA ($SIZE bytes)"
 
