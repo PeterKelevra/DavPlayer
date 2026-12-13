@@ -19,6 +19,15 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "0.2.3",
+          "buildVersion": "6",
+          "date": "2026-12-13",
+          "localizedDescription": "Corrige el cierre de la app al terminar una descarga. Las descargas que quedaron marcadas como error pero están completas se recuperan solas.",
+          "downloadURL": "https://github.com/PeterKelevra/DavPlayer/releases/download/v0.2.3/DavPlayer-0.2.3.ipa",
+          "size": 50873600,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "0.2.2",
           "buildVersion": "5",
           "date": "2026-12-13",
