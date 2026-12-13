@@ -100,6 +100,10 @@ struct PlayerContent: View {
         .persistentSystemOverlays(.hidden)
         .onAppear {
             #if DEBUG
+            let debugArgs = ProcessInfo.processInfo.arguments
+            if let i = debugArgs.firstIndex(of: "-debugSubDelay"), i + 1 < debugArgs.count, let v = Double(debugArgs[i + 1]) {
+                Task { try? await Task.sleep(for: .seconds(1)); model.setSubtitleDelay(v) }
+            }
             if ProcessInfo.processInfo.arguments.contains("-debugSubtitles") {
                 Task { try? await Task.sleep(for: .seconds(2)); open(.subtitles) }
             }

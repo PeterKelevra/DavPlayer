@@ -20,12 +20,15 @@ final class SubtitleStore {
     private(set) var saved: [String: [Saved]] = [:]
     /// fileID del vídeo → último subtítulo elegido (se activa solo al reproducir).
     private(set) var selected: [String: String] = [:]
+    /// fileID del vídeo → desfase de subtítulos en segundos (+ = aparecen más tarde).
+    private(set) var delays: [String: Double] = [:]
 
     private let client = SubtitleClient()
 
     private struct State: Codable {
         var saved: [String: [Saved]]
         var selected: [String: String]
+        var delays: [String: Double]?
     }
 
     static let directory: URL = {
@@ -38,6 +41,14 @@ final class SubtitleStore {
         let state = Persistence.load(State.self, from: "subtitles.json")
         saved = state?.saved ?? [:]
         selected = state?.selected ?? [:]
+        delays = state?.delays ?? [:]
+    }
+
+    func delay(for fileID: String) -> Double { delays[fileID] ?? 0 }
+
+    func setDelay(_ seconds: Double, for fileID: String) {
+        delays[fileID] = seconds == 0 ? nil : seconds
+        persist()
     }
 
     func search(for request: PlaybackRequest) async throws -> [SubtitleResult] {
@@ -90,6 +101,6 @@ final class SubtitleStore {
     }
 
     private func persist() {
-        Persistence.save(State(saved: saved, selected: selected), to: "subtitles.json")
+        Persistence.save(State(saved: saved, selected: selected, delays: delays), to: "subtitles.json")
     }
 }

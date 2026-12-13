@@ -47,6 +47,9 @@ struct TracksSheet: View {
                         Text("Se descargan y quedan guardados con este vídeo (también sin conexión).")
                     }
                 }
+                if kind == .subtitles {
+                    SubtitleDelaySection(model: model)
+                }
                 Section(kind == .audio ? "Pistas de audio" : "Pistas de subtítulos") {
                     if tracks.isEmpty {
                         Text(kind == .audio ? "Cargando pistas…" : "Este vídeo no trae subtítulos.")
@@ -121,5 +124,49 @@ struct PlayerOptionsSheet: View {
             .toolbar { Button("Cerrar") { dismiss() } }
         }
         .presentationDetents([.medium])
+    }
+}
+
+/// Adelantar / retrasar los subtítulos.
+private struct SubtitleDelaySection: View {
+    let model: PlayerModel
+
+    private var delayText: String {
+        let v = model.subtitleDelay
+        if v == 0 { return "Sincronizados" }
+        let amount = abs(v).formatted(.number.precision(.fractionLength(1)))
+        return v > 0 ? "Retrasados \(amount) s" : "Adelantados \(amount) s"
+    }
+
+    var body: some View {
+        Section {
+            VStack(spacing: 12) {
+                Text(delayText)
+                    .font(.title3.monospacedDigit().bold())
+                    .frame(maxWidth: .infinity)
+                HStack(spacing: 10) {
+                    step("−1 s", -1)
+                    step("−0,1 s", -0.1)
+                    step("+0,1 s", 0.1)
+                    step("+1 s", 1)
+                }
+                if model.subtitleDelay != 0 {
+                    Button("Volver a 0") { model.setSubtitleDelay(0) }
+                        .buttonStyle(.borderless)
+                }
+            }
+            .padding(.vertical, 6)
+        } header: {
+            Text("Sincronización")
+        } footer: {
+            Text("Si los subtítulos salen antes de que hablen, pulsa «+» (retrasar). Si salen tarde, pulsa «−» (adelantar). Se recuerda para este vídeo.")
+        }
+    }
+
+    private func step(_ title: String, _ seconds: Double) -> some View {
+        Button(title) { model.adjustSubtitleDelay(by: seconds) }
+            .buttonStyle(.bordered)
+            .font(.headline.monospacedDigit())
+            .frame(maxWidth: .infinity)
     }
 }

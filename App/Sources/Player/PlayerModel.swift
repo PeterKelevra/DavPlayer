@@ -45,6 +45,8 @@ final class PlayerModel: NSObject {
     var fillScreen = false
     var errorMessage: String?
     var playbackRate: Float = 1
+    /// Desfase de subtítulos en segundos (+ = aparecen más tarde, − = antes).
+    var subtitleDelay: Double = 0
 
     @ObservationIgnored let player = VLCMediaPlayer()
     @ObservationIgnored private var lastProgressSave = Date.distantPast
@@ -107,6 +109,18 @@ final class PlayerModel: NSObject {
         currentSubtitle = index
     }
 
+    /// Adelanta (negativo) o retrasa (positivo) los subtítulos y lo recuerda para este fichero.
+    func setSubtitleDelay(_ seconds: Double) {
+        let value = (max(-60, min(60, seconds)) * 10).rounded() / 10   // pasos de 0,1 s, ±60 s
+        subtitleDelay = value
+        player.currentVideoSubTitleDelay = Int(value * 1_000_000)      // VLC usa microsegundos
+        SubtitleStore.shared.setDelay(value, for: request.file.id)
+    }
+
+    func adjustSubtitleDelay(by seconds: Double) {
+        setSubtitleDelay(subtitleDelay + seconds)
+    }
+
     func setRate(_ rate: Float) {
         player.rate = rate
         playbackRate = rate
@@ -138,6 +152,11 @@ final class PlayerModel: NSObject {
         guard !didLoadSavedSubtitles else { return }
         didLoadSavedSubtitles = true
         let store = SubtitleStore.shared
+        let savedDelay = store.delay(for: request.file.id)
+        if savedDelay != 0 {
+            subtitleDelay = savedDelay
+            player.currentVideoSubTitleDelay = Int(savedDelay * 1_000_000)
+        }
         let selectedID = store.selectedSubtitle(for: request.file.id)?.id
         for sub in store.savedSubtitles(for: request.file.id) {
             let url = store.localURL(sub)
