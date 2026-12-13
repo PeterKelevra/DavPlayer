@@ -36,7 +36,7 @@ final class DownloadManager {
     @ObservationIgnored private var session: URLSession!
     @ObservationIgnored private let delegate = DownloadDelegate()
 
-    static let downloadsDirectory: URL = {
+    nonisolated static let downloadsDirectory: URL = {
         let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("Descargas", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -166,8 +166,22 @@ final class DownloadManager {
         session.getAllTasks { tasks in
             let alive = Set(tasks.compactMap(Self.fileID(of:)))
             Task { @MainActor in
-                for (id, r) in self.records where r.state == .downloading && !alive.contains(id) {
-                    self.records[id]?.state = r.resumeData == nil ? .failed : .paused
+                for (id, r) in self.records where r.state != .completed && !alive.contains(id) {
+                    // Si el fichero ya está entero en disco (p. ej. la app se cerró justo al terminar),
+                    // se da por completada en lugar de marcarla como error.
+                    let url = Self.downloadsDirectory.appendingPathComponent(r.relativePath)
+                    let size = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? NSNumber)?.int64Value
+                    var fixed = r
+                    if let size, size > 0, r.totalBytes == 0 || size >= r.totalBytes {
+                        fixed.state = .completed
+                        fixed.bytesWritten = size
+                        fixed.totalBytes = max(r.totalBytes, size)
+                        fixed.errorMessage = nil
+                        fixed.resumeData = nil
+                    } else if r.state == .downloading {
+                        fixed.state = r.resumeData == nil ? .failed : .paused
+                    }
+                    self.records[id] = fixed
                 }
                 for (id, r) in self.records where r.state == .completed {
                     let url = Self.downloadsDirectory.appendingPathComponent(r.relativePath)
@@ -201,16 +215,19 @@ final class DownloadManager {
     }
 
     fileprivate func didFinish(id: String, error: String?, resumeData: Data?) {
-        guard records[id] != nil else { return }
+        // Se modifica una copia: leer y escribir `records` en la misma sentencia
+        // viola la exclusividad de Swift y aborta la app (fallo al llegar al 100%).
+        guard var r = records[id] else { return }
         if let error {
-            records[id]?.state = resumeData == nil ? .failed : .paused
-            records[id]?.resumeData = resumeData
-            records[id]?.errorMessage = error
+            r.state = resumeData == nil ? .failed : .paused
+            r.resumeData = resumeData
+            r.errorMessage = error
         } else {
-            records[id]?.state = .completed
-            records[id]?.bytesWritten = records[id]?.totalBytes ?? 0
-            records[id]?.errorMessage = nil
+            r.state = .completed
+            if r.totalBytes > 0 { r.bytesWritten = r.totalBytes }
+            r.errorMessage = nil
         }
+        records[id] = r
         save(force: true)
     }
 
