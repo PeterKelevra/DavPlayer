@@ -17,7 +17,17 @@
       "tintColor": "F59E1C",
       "category": "entertainment",
       "screenshots": [],
-      "versions": [],
+      "versions": [
+        {
+          "version": "0.2.2",
+          "buildVersion": "5",
+          "date": "2026-12-13",
+          "localizedDescription": "Controles del reproductor más grandes, paneles de audio y subtítulos, búsqueda de subtítulos ES/EN, adelantar/retrasar subtítulos, caché de carátulas y copia de respaldo de la contraseña WebDAV.",
+          "downloadURL": "https://github.com/PeterKelevra/DavPlayer/releases/download/v0.2.2/DavPlayer-0.2.2.ipa",
+          "size": 50872303,
+          "minOSVersion": "17.0"
+        }
+      ],
       "appPermissions": {
         "entitlements": [],
         "privacy": {
