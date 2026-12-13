@@ -52,7 +52,7 @@ json.dump(src, open(path, "w"), ensure_ascii=False, indent=2)
 open(path, "a").write("\n")
 EOF
 
-git add project.yml source.json
+git add project.yml source.json App/Info.plist
 git commit -q -m "Release $VERSION" -m "$NOTES"
 git push -q
 gh release create "v$VERSION" "$IPA" --repo "$REPO" --title "DavPlayer $VERSION" --notes "$NOTES"
