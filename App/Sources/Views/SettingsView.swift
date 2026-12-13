@@ -160,7 +160,7 @@ struct ServerEditView: View {
     /// Cliente con los datos del formulario (o la contraseña guardada si se está editando).
     private var browseClient: WebDAVClient? {
         guard let config = buildConfig(), !config.username.isEmpty else { return nil }
-        let pwd = password.isEmpty ? (Keychain.get(config.id.uuidString) ?? "") : password
+        let pwd = password.isEmpty ? (Credentials.get(config.id.uuidString) ?? "") : password
         return pwd.isEmpty ? nil : WebDAVClient(config: config, password: pwd)
     }
 
@@ -168,7 +168,7 @@ struct ServerEditView: View {
         guard let config = buildConfig() else { testResult = "URL no válida"; return }
         testing = true
         defer { testing = false }
-        let pwd = password.isEmpty ? (Keychain.get(config.id.uuidString) ?? "") : password
+        let pwd = password.isEmpty ? (Credentials.get(config.id.uuidString) ?? "") : password
         do {
             let count = try await library.testConnection(config, password: pwd)
             testResult = "✅ Conexión correcta · \(count) elementos en \(config.rootPaths.first ?? "/")"

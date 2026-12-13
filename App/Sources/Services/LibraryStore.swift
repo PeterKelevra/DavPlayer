@@ -45,6 +45,13 @@ final class LibraryStore {
         lastScan = cache?.lastScan
         progress = Persistence.load([String: PlaybackProgress].self, from: "progress.json") ?? [:]
         overrides = Persistence.load([String: MatchOverride].self, from: "overrides.json") ?? [:]
+        #if DEBUG
+        // Prueba: simula que el Llavero ha perdido las contraseñas (como tras un cambio de firma).
+        if ProcessInfo.processInfo.arguments.contains("-debugDropKeychain") {
+            servers.forEach { Keychain.delete($0.id.uuidString) }
+        }
+        #endif
+        Credentials.ensureBackup(for: servers.map(\.id.uuidString))
     }
 
     // MARK: - Consultas
@@ -66,12 +73,12 @@ final class LibraryStore {
     /// true si no hay contraseña guardada para el servidor (p. ej. el Llavero no es accesible
     /// tras reinstalar la app con otra firma).
     func isPasswordMissing(_ serverID: UUID) -> Bool {
-        (Keychain.get(serverID.uuidString) ?? "").isEmpty
+        (Credentials.get(serverID.uuidString) ?? "").isEmpty
     }
 
     func client(for serverID: UUID) -> WebDAVClient? {
         guard let server = servers.first(where: { $0.id == serverID }) else { return nil }
-        return WebDAVClient(config: server, password: Keychain.get(server.id.uuidString) ?? "")
+        return WebDAVClient(config: server, password: Credentials.get(server.id.uuidString) ?? "")
     }
 
     /// URL remota del fichero con credenciales embebidas (para VLCKit y reproductores externos).
@@ -86,8 +93,7 @@ final class LibraryStore {
     func saveServer(_ server: ServerConfig, password: String?) -> Bool {
         var passwordSaved = true
         if let password {
-            passwordSaved = Keychain.set(password, for: server.id.uuidString)
-                && Keychain.get(server.id.uuidString) == password
+            passwordSaved = Credentials.set(password, for: server.id.uuidString)
         }
         if let i = servers.firstIndex(where: { $0.id == server.id }) {
             servers[i] = server
@@ -100,7 +106,7 @@ final class LibraryStore {
 
     func deleteServer(_ server: ServerConfig) {
         servers.removeAll { $0.id == server.id }
-        Keychain.delete(server.id.uuidString)
+        Credentials.delete(server.id.uuidString)
         Persistence.save(servers, to: "servers.json")
         items = items.compactMap { item in
             var item = item
