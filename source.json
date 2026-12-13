@@ -1,0 +1,30 @@
+{
+  "name": "DavPlayer",
+  "identifier": "io.github.peterkelevra.davplayer.source",
+  "subtitle": "Catálogo y reproductor para tu WebDAV",
+  "description": "Source de SideStore/AltStore para instalar y actualizar DavPlayer.",
+  "iconURL": "https://raw.githubusercontent.com/PeterKelevra/DavPlayer/main/App/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon.png",
+  "website": "https://github.com/PeterKelevra/DavPlayer",
+  "tintColor": "F59E1C",
+  "apps": [
+    {
+      "name": "DavPlayer",
+      "bundleIdentifier": "com.example.davplayer.DavPlayer",
+      "developerName": "PeterKelevra",
+      "subtitle": "Películas y series desde tu WebDAV",
+      "localizedDescription": "Crea un catálogo de películas y series a partir de un servidor WebDAV (Real-Debrid, Zurg, rclone, NAS…) con carátulas y fichas de Cinemeta. Reproductor propio con VLCKit (MKV, HEVC, DTS, subtítulos), búsqueda de subtítulos en español e inglés, descargas para ver sin conexión y envío a VLC.",
+      "iconURL": "https://raw.githubusercontent.com/PeterKelevra/DavPlayer/main/App/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon.png",
+      "tintColor": "F59E1C",
+      "category": "entertainment",
+      "screenshots": [],
+      "versions": [],
+      "appPermissions": {
+        "entitlements": [],
+        "privacy": {
+          "NSLocalNetworkUsageDescription": "Para acceder a servidores WebDAV de tu red local."
+        }
+      }
+    }
+  ],
+  "news": []
+}

@@ -1,0 +1,246 @@
+import SwiftUI
+import UIKit
+
+/// Vista UIKit donde VLCKit pinta el vídeo.
+struct VLCVideoSurface: UIViewRepresentable {
+    let model: PlayerModel
+
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView()
+        view.backgroundColor = .black
+        view.clipsToBounds = true
+        view.isUserInteractionEnabled = false   // los toques los gestiona SwiftUI
+        // VLC da a su vista el tamaño del vídeo (p. ej. 1920 px): que no imponga su tamaño al layout.
+        for axis in [NSLayoutConstraint.Axis.horizontal, .vertical] {
+            view.setContentHuggingPriority(.defaultLow, for: axis)
+            view.setContentCompressionResistancePriority(.defaultLow, for: axis)
+        }
+        model.attach(to: view)
+        return view
+    }
+
+    func updateUIView(_ uiView: UIView, context: Context) {}
+
+    /// Siempre exactamente el espacio disponible, sea cual sea la resolución del vídeo.
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: UIView, context: Context) -> CGSize? {
+        proposal.replacingUnspecifiedDimensions()
+    }
+}
+
+/// Crea el PlayerModel una sola vez (no en cada init de la vista).
+struct PlayerView: View {
+    let request: PlaybackRequest
+    @State private var model: PlayerModel?
+
+    var body: some View {
+        ZStack {
+            Color.black.ignoresSafeArea()
+            if let model { PlayerContent(model: model) }
+        }
+        .onAppear { if model == nil { model = PlayerModel(request: request) } }
+    }
+}
+
+struct PlayerContent: View {
+    @Environment(\.dismiss) private var dismiss
+    let model: PlayerModel
+    @State private var showControls = true
+    @State private var hideTask: Task<Void, Never>?
+    @State private var scrubbing: Double?
+    @State private var showSubtitleSearch = false
+    @State private var sheet: PlayerSheet?
+
+    enum PlayerSheet: String, Identifiable {
+        case audio, subtitles, options
+        var id: String { rawValue }
+    }
+
+    var body: some View {
+        GeometryReader { geo in
+            ZStack {
+                Color.black.ignoresSafeArea()
+                VLCVideoSurface(model: model)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .ignoresSafeArea()
+                    .allowsHitTesting(false)
+
+                // Capa transparente que recibe los toques (la vista de VLC se los quedaba):
+                // un toque muestra/oculta los controles; doble toque salta ±10 s.
+                Color.clear
+                    .contentShape(Rectangle())
+                    .ignoresSafeArea()
+                    .gesture(tapGesture(width: geo.size.width))
+
+                if model.isBuffering && model.errorMessage == nil {
+                    ProgressView().controlSize(.large).tint(.white)
+                }
+                if let error = model.errorMessage {
+                    errorOverlay(error)
+                }
+                if showControls {
+                    controls(size: geo.size)
+                        .frame(width: geo.size.width, height: geo.size.height)
+                        .transition(.opacity)
+                }
+            }
+        }
+        .sheet(isPresented: $showSubtitleSearch) {
+            SubtitleSearchView(request: model.request) { url in
+                model.addSubtitle(url, select: true)
+            }
+        }
+        .sheet(item: $sheet, onDismiss: scheduleHide) { which in
+            switch which {
+            case .audio: TracksSheet(model: model, kind: .audio)
+            case .subtitles: TracksSheet(model: model, kind: .subtitles)
+            case .options: PlayerOptionsSheet(model: model, viewSize: UIScreen.main.bounds.size)
+            }
+        }
+        .statusBarHidden(!showControls)
+        .persistentSystemOverlays(.hidden)
+        .onAppear {
+            #if DEBUG
+            if ProcessInfo.processInfo.arguments.contains("-debugSubtitles") {
+                Task { try? await Task.sleep(for: .seconds(2)); open(.subtitles) }
+            }
+            #endif
+            scheduleHide()
+            UIApplication.shared.isIdleTimerDisabled = true
+        }
+        .onDisappear {
+            model.stop()
+            UIApplication.shared.isIdleTimerDisabled = false
+        }
+    }
+
+    // MARK: - Controles
+
+    private func controls(size: CGSize) -> some View {
+        VStack {
+            HStack(spacing: 14) {
+                PlayerCircleButton(systemImage: "xmark", accessibilityLabel: "Cerrar") { dismiss() }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(model.request.title).font(.headline).lineLimit(1)
+                    if model.isLocal {
+                        Label("Descargado", systemImage: "arrow.down.circle.fill").font(.caption).foregroundStyle(.green)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                PlayerCircleButton(systemImage: "captions.bubble", accessibilityLabel: "Subtítulos") { open(.subtitles) }
+                PlayerCircleButton(systemImage: "speaker.wave.2", accessibilityLabel: "Audio") { open(.audio) }
+                PlayerCircleButton(systemImage: "gearshape", accessibilityLabel: "Opciones") { open(.options) }
+            }
+            .padding(.horizontal)
+            .padding(.top, 8)
+
+            Spacer()
+
+            HStack(spacing: 40) {
+                PlayerCircleButton(systemImage: "gobackward.10", size: 64, iconSize: 26, accessibilityLabel: "Retroceder 10 segundos") {
+                    model.seek(by: -10); scheduleHide()
+                }
+                PlayerCircleButton(systemImage: model.isPlaying ? "pause.fill" : "play.fill", size: 84, iconSize: 38,
+                                   accessibilityLabel: model.isPlaying ? "Pausa" : "Reproducir") {
+                    model.togglePlay(); scheduleHide()
+                }
+                PlayerCircleButton(systemImage: "goforward.30", size: 64, iconSize: 26, accessibilityLabel: "Avanzar 30 segundos") {
+                    model.seek(by: 30); scheduleHide()
+                }
+            }
+
+            Spacer()
+
+            PlayerProgressBar(model: model, scrubbing: $scrubbing, onEditingEnded: scheduleHide)
+            .padding()
+        }
+        .foregroundStyle(.white)
+        .background(
+            LinearGradient(colors: [.black.opacity(0.7), .clear, .clear, .black.opacity(0.7)],
+                           startPoint: .top, endPoint: .bottom)
+            .ignoresSafeArea()
+            .allowsHitTesting(false)
+        )
+    }
+
+    private func open(_ which: PlayerSheet) {
+        hideTask?.cancel()          // que los controles no se oculten con el panel abierto
+        sheet = which
+    }
+
+    private func errorOverlay(_ message: String) -> some View {
+        VStack(spacing: 16) {
+            Image(systemName: "exclamationmark.triangle").font(.largeTitle)
+            Text(message).multilineTextAlignment(.center)
+            Button("Cerrar") { dismiss() }.buttonStyle(.borderedProminent)
+        }
+        .foregroundStyle(.white)
+        .padding()
+    }
+
+    private func tapGesture(width: CGFloat) -> some Gesture {
+        SpatialTapGesture(count: 2)
+            .onEnded { value in
+                model.seek(by: value.location.x < width / 2 ? -10 : 10)
+                if showControls { scheduleHide() }
+            }
+            .exclusively(before: TapGesture().onEnded { toggleControls() })
+    }
+
+    private func toggleControls() {
+        withAnimation { showControls.toggle() }
+        if showControls { scheduleHide() }
+    }
+
+    private func scheduleHide() {
+        hideTask?.cancel()
+        hideTask = Task {
+            try? await Task.sleep(for: .seconds(4))
+            guard !Task.isCancelled, model.isPlaying, scrubbing == nil, sheet == nil, !showSubtitleSearch else { return }
+            withAnimation { showControls = false }
+        }
+    }
+
+    private func format(_ seconds: Double) -> String {
+        guard seconds.isFinite else { return "--:--" }
+        let s = Int(seconds)
+        return s >= 3600 ? String(format: "%d:%02d:%02d", s / 3600, s % 3600 / 60, s % 60)
+                         : String(format: "%d:%02d", s / 60, s % 60)
+    }
+}
+
+/// Barra de progreso: es la única parte que cambia varias veces por segundo, así que va aparte
+/// para que el resto de controles (y el menú de pistas) no se redibujen con cada tic.
+private struct PlayerProgressBar: View {
+    let model: PlayerModel
+    @Binding var scrubbing: Double?
+    let onEditingEnded: () -> Void
+
+    var body: some View {
+        VStack(spacing: 4) {
+            Slider(value: Binding(
+                get: { scrubbing ?? (model.duration > 0 ? model.position / model.duration : 0) },
+                set: { scrubbing = $0 }
+            ), in: 0...1) { editing in
+                if !editing, let s = scrubbing {
+                    model.seek(toFraction: s)
+                    scrubbing = nil
+                }
+                onEditingEnded()
+            }
+            .tint(.white)
+            HStack {
+                Text(Self.format(scrubbing.map { $0 * model.duration } ?? model.position))
+                Spacer()
+                Text("-" + Self.format(max(0, model.duration - model.position)))
+            }
+            .font(.caption.monospacedDigit())
+        }
+    }
+
+    static func format(_ seconds: Double) -> String {
+        guard seconds.isFinite else { return "--:--" }
+        let s = Int(seconds)
+        return s >= 3600 ? String(format: "%d:%02d:%02d", s / 3600, s % 3600 / 60, s % 60)
+                         : String(format: "%d:%02d", s / 60, s % 60)
+    }
+}
