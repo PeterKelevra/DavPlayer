@@ -2,8 +2,9 @@
 # Publica una versión nueva de DavPlayer:
 #   1. actualiza la versión en project.yml
 #   2. compila el .ipa (Release, sin firmar: SideStore lo firma con el Apple ID de cada usuario)
-#   3. crea la release en GitHub con el .ipa
-#   4. añade la versión a source.json (la Source de SideStore) y lo sube
+#   3. compila la .apk de Android (misma versión, firmada con android/davplayer-release.jks)
+#   4. crea la release en GitHub con el .ipa y la .apk
+#   5. añade la versión a source.json (la Source de SideStore) y lo sube
 #
 # Uso: scripts/release.sh <versión> "<novedades>"
 #   ej: scripts/release.sh 0.3.0 "Subtítulos automáticos en español"
@@ -37,6 +38,11 @@ cp "$IPA" build/DavPlayer.ipa
 SIZE=$(stat -f %z "$IPA")
 echo "▶ $IPA ($SIZE bytes)"
 
+# Android: misma versión; build/DavPlayer.apk (nombre fijo) + copia con versión para la release.
+APK="$STAGE/DavPlayer-$VERSION.apk"
+scripts/build-apk.sh
+cp build/DavPlayer.apk "$APK"
+
 python3 - "$VERSION" "$BUILD" "$SIZE" "$NOTES" "$REPO" <<'EOF'
 import json, sys, datetime
 version, build, size, notes, repo = sys.argv[1:]
@@ -60,5 +66,5 @@ EOF
 git add project.yml source.json App/Info.plist
 git commit -q -m "Release $VERSION" -m "$NOTES"
 git push -q
-gh release create "v$VERSION" "$IPA" --repo "$REPO" --title "DavPlayer $VERSION" --notes "$NOTES"
-echo "✅ Publicada $VERSION. SideStore la mostrará como actualización."
+gh release create "v$VERSION" "$IPA" "$APK" --repo "$REPO" --title "DavPlayer $VERSION" --notes "$NOTES"
+echo "✅ Publicada $VERSION. SideStore la mostrará como actualización (iOS); en Android, Obtainium."

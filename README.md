@@ -1,6 +1,6 @@
 # DavPlayer
 
-Reproductor para iOS/iPadOS al estilo de Infuse o VidHub. Crea un catálogo de películas y series a partir de un WebDAV (Real-Debrid, Zurg, rclone, NAS…) y usa los metadatos de Cinemeta (IMDb).
+Reproductor para iOS/iPadOS y Android al estilo de Infuse o VidHub. Crea un catálogo de películas y series a partir de un WebDAV (Real-Debrid, Zurg, rclone, NAS…) y usa los metadatos de Cinemeta (IMDb).
 
 - **Catálogo**: escanea el WebDAV de forma recursiva, interpreta los nombres de release (`S01E02`, `1x02`, `Cap.205`, año, calidad…) y busca carátula, fondo, sinopsis y episodios en Cinemeta.
 - **Reproductor propio con VLCKit**: MKV, HEVC, AV1, DTS, TrueHD, subtítulos ASS/PGS y selección de pistas de audio y subtítulos. Guarda por dónde vas en cada fichero para poder continuar.
@@ -17,13 +17,22 @@ Reproductor para iOS/iPadOS al estilo de Infuse o VidHub. Crea un catálogo de p
    ```
 3. Instala **DavPlayer** desde la Source. Las versiones nuevas aparecen como actualización y SideStore renueva la firma cada 7 días.
 
+## Instalar en Android
+
+1. Descarga `DavPlayer-<versión>.apk` de la [última release](https://github.com/PeterKelevra/DavPlayer/releases/latest) y ábrelo (Android pedirá permitir instalar apps de esa fuente).
+2. Para recibir las actualizaciones solo: instala [Obtainium](https://github.com/ImranR98/Obtainium) y añade `https://github.com/PeterKelevra/DavPlayer`.
+
+En Android no hay caducidad ni firma semanal: la app queda instalada como cualquier otra.
+
 ## Publicar una versión nueva
 
 ```sh
 scripts/release.sh 0.3.0 "Novedades de la versión"
 ```
-Compila el `.ipa`, crea la release en GitHub y actualiza `source.json`.
-Para solo generar el `.ipa` (en `build/DavPlayer.ipa`, para instalarlo con iloader): `scripts/build-ipa.sh`.
+Compila el `.ipa` y la `.apk`, crea la release en GitHub con ambos y actualiza `source.json`.
+Para solo generar uno de ellos (siempre en `build/`, con nombre fijo): `scripts/build-ipa.sh` → `build/DavPlayer.ipa` (iloader), `scripts/build-apk.sh` → `build/DavPlayer.apk`.
+
+La `.apk` se firma con `android/davplayer-release.jks` y `android/keystore.properties`, que **no están en el repositorio**: guarda una copia. Si se pierde la clave, las versiones nuevas no se podrán instalar encima de las anteriores (habría que desinstalar).
 
 ## Estructura
 
@@ -34,6 +43,9 @@ App/Sources/
   Player/              PlayerModel (VLCKit) y PlayerView (controles)
   Views/               Inicio, Películas, Series, ficha, Descargas, Ajustes
 project.yml            Definición del proyecto para XcodeGen
+android/
+  core/                Lógica en Kotlin (port de DavCore, mismos tests): WebDAV, parser, Cinemeta, agrupación
+  app/                 App Android: Jetpack Compose + libVLC, descargas con el gestor del sistema
 ```
 
 ## Compilar
@@ -45,7 +57,16 @@ project.yml            Definición del proyecto para XcodeGen
 
 Con una cuenta de Apple gratuita la app caduca a los 7 días y hay que volver a instalarla. Con el Apple Developer Program (99 €/año) dura un año, y se puede distribuir por TestFlight o AltStore/SideStore.
 
+## Compilar Android
+
+Necesita el SDK de Android (el de Android Studio vale) y Java 17 o superior:
+```sh
+cd android && ./gradlew :app:assembleDebug     # o scripts/build-apk.sh para la versión firmada
+```
+
 ## Tests de la lógica central
+
+`cd android && ./gradlew :core:test` (Kotlin). Para Swift:
 
 ```sh
 cd Packages/DavCore
