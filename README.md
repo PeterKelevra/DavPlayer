@@ -1,11 +1,11 @@
 # DavPlayer
 
-Reproductor para iOS/iPadOS y Android al estilo de Infuse o VidHub. Crea un catálogo de películas y series a partir de un WebDAV (Real-Debrid, Zurg, rclone, NAS…) y usa los metadatos de Cinemeta (IMDb).
+Reproductor para iOS/iPadOS, Android y web (PWA) al estilo de Infuse o VidHub. Crea un catálogo de películas y series a partir de un WebDAV (Real-Debrid, Zurg, rclone, NAS…) y usa los metadatos de Cinemeta (IMDb).
 
 - **Catálogo**: escanea el WebDAV de forma recursiva, interpreta los nombres de release (`S01E02`, `1x02`, `Cap.205`, año, calidad…) y busca carátula, fondo, sinopsis y episodios en Cinemeta.
 - **Reproductor propio con VLCKit**: MKV, HEVC, AV1, DTS, TrueHD, subtítulos ASS/PGS y selección de pistas de audio y subtítulos. Guarda por dónde vas en cada fichero para poder continuar.
 - **Reproductor externo**: «Abrir en VLC» (URL scheme `vlc-x-callback`).
-- **Descargas offline** en segundo plano, con pausa y reanudación. Las carátulas llevan un icono: verde si está descargado entero, naranja si es una descarga parcial de una serie. Los ficheros también se ven desde la app Archivos.
+- **Descargas offline** en segundo plano, con pausa y reanudación, y una notificación al terminar o fallar en la web. Las carátulas llevan un icono: verde si está descargado entero, naranja si es una descarga parcial de una serie. Los ficheros también se ven desde la app Archivos.
 - Las contraseñas se guardan en el Llavero.
 
 ## Instalar en el iPhone (SideStore)
@@ -23,6 +23,32 @@ Reproductor para iOS/iPadOS y Android al estilo de Infuse o VidHub. Crea un cat�
 2. Para recibir las actualizaciones solo: instala [Obtainium](https://github.com/ImranR98/Obtainium) y añade `https://github.com/PeterKelevra/DavPlayer`.
 
 En Android no hay caducidad ni firma semanal: la app queda instalada como cualquier otra.
+
+## Versión web (PWA)
+
+La carpeta `web/` es la misma app para el navegador, pensada para instalarla en el iPhone desde Safari (Compartir → «Añadir a pantalla de inicio»): Inicio, Películas, Series, ficha, Descargas y Ajustes, con las mismas funciones que la app iOS.
+
+- **Reproductor propio con [libmedia](https://github.com/zhaohappy/libmedia)** (FFmpeg compilado a WebAssembly): MKV, HEVC, AC3/DTS y subtítulos incrustados sin pasar por el reproductor del sistema. Pistas de audio y subtítulos, búsqueda en OpenSubtitles, sincronización de subtítulos, velocidad, rellenar pantalla y continuar donde se dejó.
+- **Descargas para ver sin conexión** en el almacenamiento privado del navegador (OPFS), con pausa y reanudación. La app abre sin red gracias al service worker, que también guarda las carátulas y los decodificadores de libmedia.
+- Diferencias con la app nativa: las descargas solo avanzan con la app abierta en primer plano (iOS suspende las PWA; al volver continúan donde se quedaron), y la contraseña WebDAV se guarda en el almacenamiento de la web, no en el Llavero.
+
+### Proxy CORS (necesario)
+
+El navegador no puede hacer peticiones WebDAV a otro dominio si el servidor no lo permite (CORS), y Real-Debrid no lo permite. Se usa el mismo Cloudflare Worker que real-debrid-media-manager (`rd-proxy`, en `worker/` de ese repositorio), que tiene una ruta `/dav` para esto: solo reenvía a `dav.real-debrid.com` y solo desde las webs permitidas (localhost siempre). No guarda nada.
+
+Por defecto la web usa `https://rd-proxy.peterkelevra.workers.dev`; se puede cambiar en Ajustes → Proxy CORS o en la build con la variable `DAV_PROXY_URL` del repositorio. Para otros servidores WebDAV (NAS, rclone…) hay que añadir su host a `DAV_HOSTS` en el worker.
+
+### Compilar y publicar
+
+```sh
+cd web
+npm install          # aplica también el parche de libmedia (patches/)
+npm run dev          # servidor de desarrollo (hace él mismo de proxy WebDAV: no necesita el worker)
+npm test             # tests de la lógica central (los mismos casos que DavCore)
+npm run build        # dist/
+```
+
+Cada push a `main` que toque `web/` se publica en GitHub Pages (`.github/workflows/web.yml`; en Settings → Pages hay que elegir «GitHub Actions» como origen).
 
 ## Publicar una versión nueva
 
@@ -43,6 +69,10 @@ App/Sources/
   Player/              PlayerModel (VLCKit) y PlayerView (controles)
   Views/               Inicio, Películas, Series, ficha, Descargas, Ajustes
 project.yml            Definición del proyecto para XcodeGen
+web/
+  src/core/            Lógica en TypeScript (port de DavCore, mismos tests): WebDAV, parser, Cinemeta, agrupación
+  src/player/          Reproductor con libmedia
+  src/offline/         Descargas a OPFS desde un worker
 android/
   core/                Lógica en Kotlin (port de DavCore, mismos tests): WebDAV, parser, Cinemeta, agrupación
   app/                 App Android: Jetpack Compose + libVLC, descargas con el gestor del sistema

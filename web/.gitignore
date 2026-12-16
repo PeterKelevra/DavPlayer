@@ -1,0 +1,9 @@
+node_modules
+dist
+*.local
+.wrangler
+.dev.vars
+.env
+.env.*
+# Fragmentos de libmedia copiados desde node_modules antes de cada build
+public/assets/
