@@ -53,6 +53,10 @@ object Library {
         private set
 
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    /** El mismo servidor añadido dos veces (misma URL y usuario) cuenta como uno al quitar duplicados. */
+    private fun serverKey(serverID: String): String =
+        servers.firstOrNull { it.id == serverID }?.let { "${it.baseURL.toString().lowercase().trimEnd('/')}|${it.username}" } ?: serverID
     private val cinemeta = CinemetaClient()
 
     @Serializable
@@ -163,7 +167,7 @@ object Library {
             scanStatus = "Buscando información…"
             val previous = items
             val built = withContext(Dispatchers.Default) {
-                LibraryBuilder().build(files, previous, cinemeta, overrides) { done, total ->
+                LibraryBuilder().build(LibraryBuilder.dedupe(files, ::serverKey) { Downloads.isDownloaded(it) }, previous, cinemeta, overrides) { done, total ->
                     scope.launch { scanStatus = "Buscando información… $done/$total" }
                 }
             }

@@ -5,28 +5,37 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 
-val Amber = Color(0xFFF59E1C)
-val Coral = Color(0xFFFF6B5A)
+// Misma paleta que la app de iOS (colores del sistema en modo oscuro).
+/** Azul de acento (systemBlue). */
+val Accent = Color(0xFF0A84FF)
 val Downloaded = Color(0xFF34C759)
+/** Naranja (systemOrange): descargas parciales e identificación manual, como en iOS. */
 val Partial = Color(0xFFFF9F0A)
 
 private val scheme = darkColorScheme(
-    primary = Amber,
-    onPrimary = Color(0xFF1A1000),
-    secondary = Coral,
-    background = Color(0xFF0B0F1A),
-    onBackground = Color(0xFFF2F2F7),
-    surface = Color(0xFF0B0F1A),
-    onSurface = Color(0xFFF2F2F7),
-    surfaceVariant = Color(0xFF1C2233),
-    onSurfaceVariant = Color(0xFFA0A6B8),
-    surfaceContainer = Color(0xFF141A28),
-    surfaceContainerHigh = Color(0xFF1C2233),
-    surfaceContainerHighest = Color(0xFF242B3E),
-    surfaceContainerLow = Color(0xFF111624),
-    secondaryContainer = Color(0xFF3A2A10),
-    onSecondaryContainer = Amber,
-    error = Color(0xFFFF6B5A),
+    primary = Accent,
+    onPrimary = Color.White,
+    primaryContainer = Color(0xFF0A3D73),
+    onPrimaryContainer = Color.White,
+    secondary = Accent,
+    onSecondary = Color.White,
+    background = Color.Black,
+    onBackground = Color(0xFFFFFFFF),
+    surface = Color.Black,
+    onSurface = Color(0xFFFFFFFF),
+    surfaceVariant = Color(0xFF2C2C2E),
+    onSurfaceVariant = Color(0xFF98989F),
+    surfaceContainerLowest = Color.Black,
+    surfaceContainerLow = Color(0xFF111112),
+    surfaceContainer = Color(0xFF1C1C1E),
+    surfaceContainerHigh = Color(0xFF2C2C2E),
+    surfaceContainerHighest = Color(0xFF3A3A3C),
+    outline = Color(0xFF545458),
+    outlineVariant = Color(0xFF38383A),
+    // Indicador de la pestaña activa y chips seleccionados
+    secondaryContainer = Color(0xFF0A2F57),
+    onSecondaryContainer = Accent,
+    error = Color(0xFFFF453A),
 )
 
 @Composable

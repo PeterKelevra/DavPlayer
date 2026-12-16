@@ -16,7 +16,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.davplayer.app.data.Subtitles
-import com.davplayer.app.ui.Amber
+import com.davplayer.app.ui.Accent
 import com.davplayer.core.SubtitleLanguage
 import com.davplayer.core.SubtitleResult
 import kotlinx.coroutines.launch
@@ -50,7 +50,7 @@ private fun TrackRow(name: String, selected: Boolean, onClick: () -> Unit) {
     ListItem(
         modifier = Modifier.clickable(onClick = onClick),
         headlineContent = { Text(name, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal) },
-        trailingContent = { if (selected) Icon(Icons.Rounded.Check, null, tint = Amber) },
+        trailingContent = { if (selected) Icon(Icons.Rounded.Check, null, tint = Accent) },
         colors = ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
     )
 }
@@ -75,7 +75,7 @@ private fun SubtitlesPanel(model: PlayerModel) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
         }
         item { DelaySection(model) }
-        item { Text("Pistas", style = MaterialTheme.typography.titleSmall, color = Amber, modifier = Modifier.padding(start = 16.dp, top = 16.dp)) }
+        item { Text("Pistas", style = MaterialTheme.typography.titleSmall, color = Accent, modifier = Modifier.padding(start = 16.dp, top = 16.dp)) }
         if (model.subtitleTracks.isEmpty()) item {
             TrackRow("Desactivados", true) {}
         }
@@ -94,7 +94,7 @@ private fun DelaySection(model: PlayerModel) {
     }
     Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Sincronización", style = MaterialTheme.typography.titleSmall, color = Amber, modifier = Modifier.weight(1f))
+            Text("Sincronización", style = MaterialTheme.typography.titleSmall, color = Accent, modifier = Modifier.weight(1f))
             Text(text, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
         }
         Spacer(Modifier.height(8.dp))
@@ -144,7 +144,7 @@ private fun SubtitleSearch(model: PlayerModel, onBack: () -> Unit) {
             }
         }
         if (saved.isNotEmpty()) {
-            item { Text("Descargados", style = MaterialTheme.typography.titleSmall, color = Amber, modifier = Modifier.padding(start = 16.dp, top = 8.dp)) }
+            item { Text("Descargados", style = MaterialTheme.typography.titleSmall, color = Accent, modifier = Modifier.padding(start = 16.dp, top = 8.dp)) }
             items(saved, key = { "s" + it.id }) { s ->
                 ListItem(
                     modifier = Modifier.clickable {
@@ -170,7 +170,7 @@ private fun SubtitleSearch(model: PlayerModel, onBack: () -> Unit) {
             SubtitleLanguage.entries.forEach { lang ->
                 val group = list.filter { it.language == lang }
                 if (group.isNotEmpty()) {
-                    item { Text("${lang.displayName} (${group.size})", style = MaterialTheme.typography.titleSmall, color = Amber, modifier = Modifier.padding(start = 16.dp, top = 12.dp)) }
+                    item { Text("${lang.displayName} (${group.size})", style = MaterialTheme.typography.titleSmall, color = Accent, modifier = Modifier.padding(start = 16.dp, top = 12.dp)) }
                     items(group, key = { "r" + it.id }) { r ->
                         ListItem(
                             modifier = Modifier.clickable(enabled = downloading == null) { use(r) },
@@ -194,7 +194,7 @@ private fun OptionsPanel(model: PlayerModel) {
     Column(Modifier.padding(16.dp).padding(bottom = 16.dp)) {
         Text("Opciones", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(16.dp))
-        Text("Velocidad", style = MaterialTheme.typography.titleSmall, color = Amber)
+        Text("Velocidad", style = MaterialTheme.typography.titleSmall, color = Accent)
         Spacer(Modifier.height(8.dp))
         val rates = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {

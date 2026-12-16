@@ -83,7 +83,9 @@ fun DetailScreen(nav: NavController, itemID: String, anchorFileID: String?) {
                         SeasonDownloadButton(item, item.files.filter { (it.season ?: 1) == season })
                     }
                 }
-                items(item.files.filter { (it.season ?: 1) == season }, key = { it.id }) { f -> EpisodeRow(item, f, nav) }
+                items(episodeGroups(item.files.filter { (it.season ?: 1) == season }), key = { it.first().id }) { files ->
+                    if (files.size == 1) EpisodeRow(item, files.first(), nav) else EpisodeVersions(item, files, nav)
+                }
             }
             if (item.meta?.cast?.isNotEmpty() == true) item {
                 Text("Reparto", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = 16.dp, top = 16.dp))
@@ -155,7 +157,7 @@ private fun Header(item: LibraryItem, nav: NavController) {
                 when {
                     meta == null -> AssistChip(onClick = { nav.openMatchEditor(item.id) }, label = { Text("Sin identificar · Editar") },
                         leadingIcon = { Icon(Icons.Rounded.Warning, null, Modifier.size(16.dp)) })
-                    item.override != null -> Text("Identificación manual", style = MaterialTheme.typography.labelSmall, color = Amber)
+                    item.override != null -> Text("Identificación manual", style = MaterialTheme.typography.labelSmall, color = Partial)
                 }
             }
         }
@@ -291,6 +293,80 @@ private fun SeasonDownloadButton(item: LibraryItem, files: List<LibraryFile>) {
             Text("Temporada")
         }
         else -> CircularProgressIndicator(Modifier.padding(12.dp).size(20.dp), strokeWidth = 2.dp)
+    }
+}
+
+/** Agrupa los ficheros del mismo episodio (varias versiones): vienen ordenados por temporada y episodio. */
+private fun episodeGroups(files: List<LibraryFile>): List<List<LibraryFile>> {
+    val groups = mutableListOf<MutableList<LibraryFile>>()
+    for (f in files) {
+        val last = groups.lastOrNull()?.first()
+        if (last != null && f.episode != null && last.episode == f.episode && (last.season ?: 1) == (f.season ?: 1)) groups.last().add(f)
+        else groups.add(mutableListOf(f))
+    }
+    return groups
+}
+
+/**
+ * Episodio con varias versiones: miniatura, título y sinopsis una sola vez y, debajo, una fila por
+ * fichero con Reproducir, calidad, tamaño, descargar y el menú.
+ */
+@Composable
+private fun EpisodeVersions(item: LibraryItem, files: List<LibraryFile>, nav: NavController) {
+    val first = files.first()
+    val ep = item.meta?.episodes?.firstOrNull { it.season == (first.season ?: 1) && it.episode == first.episode }
+    // La barra de la miniatura muestra la versión vista más recientemente
+    val p = files.mapNotNull { Library.progress[it.id] }.maxByOrNull { it.updatedAt }
+    Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+        Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.width(128.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp))) {
+                RemoteImage(ep?.thumbnail ?: item.meta?.background, Modifier.fillMaxSize()) { PosterPlaceholder("") }
+                if (p != null) LinearProgressIndicator(
+                    progress = { p.fraction.toFloat() },
+                    modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(3.dp),
+                    trackColor = Color.Black.copy(alpha = 0.5f),
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    (first.episode?.let { "$it. " } ?: "") + (ep?.name ?: first.file.fileName),
+                    style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                )
+                Text("${files.size} versiones", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        ep?.overview?.let {
+            Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 3,
+                overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+        }
+        files.forEach { f -> VersionRow(item, f, nav) }
+    }
+}
+
+/** Una versión de un episodio: Reproducir, calidad · tamaño, descargar y menú. */
+@Composable
+private fun VersionRow(item: LibraryItem, f: LibraryFile, nav: NavController) {
+    val context = LocalContext.current
+    val p = Library.progress[f.id]
+    val resumable = p != null && !p.isWatched && p.position > 30
+    Column(Modifier.padding(start = 16.dp, end = 8.dp, top = 2.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            FilledTonalButton(onClick = { context.play(item.id, f.id) }, contentPadding = PaddingValues(horizontal = 12.dp), modifier = Modifier.height(36.dp)) {
+                Icon(Icons.Rounded.PlayArrow, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(4.dp))
+                Text(if (resumable) "Continuar" else "Reproducir", style = MaterialTheme.typography.labelLarge)
+            }
+            Spacer(Modifier.width(10.dp))
+            val info = listOfNotNull(f.quality, f.file.size?.let { formatBytes(it) }, if (p?.isWatched == true) "Visto" else null)
+            Text(info.joinToString(" · "), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            DownloadButton(item, f)
+            FileMenu(item, f, nav)
+        }
+        Downloads.record(f.file)?.takeIf { it.state == Downloads.State.FAILED }?.errorMessage?.let {
+            Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+        }
     }
 }
 

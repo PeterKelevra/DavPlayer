@@ -109,7 +109,7 @@ fun PosterCard(item: LibraryItem, modifier: Modifier = Modifier, onClick: () -> 
 @Composable
 fun PosterPlaceholder(title: String) {
     Box(
-        Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF1C2233), Color(0xFF0E1320)))),
+        Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF2C2C2E), Color(0xFF1C1C1E)))),
         contentAlignment = Alignment.Center,
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(8.dp)) {

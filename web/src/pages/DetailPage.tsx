@@ -209,16 +209,35 @@ function Seasons({ item, onIdentify }: { item: LibraryItem; onIdentify: (f: Libr
       )}
       <SeasonDownloadButton item={item} files={files} />
       <div className="divide-y divide-white/10">
-        {files.map((f) => (
-          <EpisodeRow key={f.id} item={item} file={f} onIdentify={() => onIdentify(f)} />
+        {episodeGroups(files).map((group) => (
+          <EpisodeRow key={group[0].id} item={item} files={group} onIdentify={onIdentify} />
         ))}
       </div>
     </div>
   )
 }
 
-function EpisodeRow({ item, file, onIdentify }: { item: LibraryItem; file: LibraryFile; onIdentify: () => void }) {
-  const progress = useLibrary((s) => s.progress[file.id])
+/** Agrupa los ficheros del mismo episodio (varias versiones): vienen ordenados por temporada y episodio. */
+function episodeGroups(files: LibraryFile[]): LibraryFile[][] {
+  const groups: LibraryFile[][] = []
+  for (const f of files) {
+    const last = groups.at(-1)?.[0]
+    if (last && f.episode !== undefined && last.episode === f.episode && (last.season ?? 1) === (f.season ?? 1)) groups.at(-1)!.push(f)
+    else groups.push([f])
+  }
+  return groups
+}
+
+/**
+ * Un episodio: miniatura, título y sinopsis una sola vez y, debajo, una fila por fichero (versión)
+ * con Reproducir, calidad, tamaño, descargar y el menú.
+ */
+function EpisodeRow({ item, files, onIdentify }: { item: LibraryItem; files: LibraryFile[]; onIdentify: (f: LibraryFile) => void }) {
+  const file = files[0]
+  // Con varias versiones, la barra de la miniatura es la de la vista más recientemente
+  const progress = useLibrary((s) =>
+    files.map((f) => s.progress[f.id]).filter(Boolean).sort((a, b) => b!.updatedAt - a!.updatedAt)[0],
+  )
   const meta = episodeMeta(item, file)
   return (
     <div className="space-y-2 py-3">
@@ -237,10 +256,13 @@ function EpisodeRow({ item, file, onIdentify }: { item: LibraryItem; file: Libra
           <p className="line-clamp-2 text-[15px] font-semibold">
             {file.episode ?? 0}. {meta?.name ?? fileName(file.file)}
           </p>
+          {files.length > 1 ? <p className="text-xs text-zinc-500">{files.length} versiones</p> : null}
           {meta?.overview ? <p className="mt-1 line-clamp-3 text-xs text-zinc-400">{meta.overview}</p> : null}
         </div>
       </div>
-      <FileActions item={item} file={file} compact onIdentify={onIdentify} />
+      {files.map((f) => (
+        <FileActions key={f.id} item={item} file={f} compact onIdentify={() => onIdentify(f)} />
+      ))}
     </div>
   )
 }
@@ -292,7 +314,7 @@ function FileActions({
     <button
       onClick={() => play(file.id)}
       className={cn(
-        'inline-flex items-center justify-center gap-1.5 rounded-xl bg-accent font-semibold text-black active:brightness-90',
+        'inline-flex items-center justify-center gap-1.5 rounded-xl bg-accent font-semibold text-white active:brightness-90',
         compact ? 'h-8 shrink-0 px-3 text-sm' : 'h-12 w-full text-[17px]',
       )}
     >

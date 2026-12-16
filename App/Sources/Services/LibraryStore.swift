@@ -158,7 +158,13 @@ final class LibraryStore {
         files.append(contentsOf: downloadedOrphans)
 
         scanStatus = "Buscando información…"
-        let built = await LibraryBuilder().build(files: files, previous: items, cinemeta: cinemeta,
+        // El mismo servidor añadido dos veces (misma URL y usuario) cuenta como uno.
+        let serverKeys = Dictionary(servers.map { ($0.id, $0.baseURL.absoluteString.lowercased() + "|" + $0.username) },
+                                    uniquingKeysWith: { a, _ in a })
+        let unique = LibraryBuilder.dedupe(files, serverKey: { serverKeys[$0] ?? $0.uuidString }) {
+            DownloadManager.shared.isDownloaded($0)
+        }
+        let built = await LibraryBuilder().build(files: unique, previous: items, cinemeta: cinemeta,
                                                  overrides: overrides) { done, total in
             Task { @MainActor in LibraryStore.shared.scanStatus = "Buscando información… \(done)/\(total)" }
         }

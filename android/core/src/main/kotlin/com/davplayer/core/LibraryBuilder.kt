@@ -21,6 +21,30 @@ class LibraryBuilder {
     )
 
     companion object {
+        /**
+         * Quita los ficheros repetidos: el mismo vídeo puede aparecer en varias carpetas del servidor
+         * (en Real-Debrid, en /torrents y en /links si se ha reproducido). Mismo servidor, nombre y
+         * tamaño = mismo fichero; dos servidores con la misma URL y usuario cuentan como el mismo
+         * (`serverKey`). Se conserva la copia descargada (`preferred`), después la que no
+         * está en /links y, si no, la de ruta más corta.
+         */
+        fun dedupe(
+            files: List<MediaFile>,
+            serverKey: (String) -> String = { it },
+            preferred: (MediaFile) -> Boolean = { false },
+        ): List<MediaFile> {
+            val rank = compareBy<MediaFile>({ if (preferred(it)) 0 else 1 }, { if (it.path.startsWith("/links/", ignoreCase = true)) 1 else 0 }, { it.path.length })
+            val best = HashMap<String, MediaFile>()
+            for (f in files) {
+                val size = f.size ?: continue
+                val key = "${serverKey(f.serverID)}|${f.fileName.lowercase()}|$size"
+                val prev = best[key]
+                if (prev == null || rank.compare(f, prev) < 0) best[key] = f
+            }
+            val keep = best.values.toHashSet()
+            return files.filter { it.size == null || it in keep }
+        }
+
         fun naturalKey(kind: MediaKind, title: String, year: Int?): String =
             // Las películas se agrupan también por año (remakes con mismo título).
             "${kind.raw}|${FilenameParser.normalizedKey(title)}" + if (kind == MediaKind.MOVIE) "|${year ?: 0}" else ""

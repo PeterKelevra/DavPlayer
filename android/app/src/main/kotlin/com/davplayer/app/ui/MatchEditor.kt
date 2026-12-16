@@ -146,9 +146,9 @@ fun MatchEditorScreen(nav: NavController, itemID: String, initialFileIDs: List<S
             item {
                 ListItem(
                     modifier = Modifier.clickable { selectedID = null },
-                    leadingContent = { Icon(Icons.Rounded.AutoAwesome, null, tint = Amber) },
+                    leadingContent = { Icon(Icons.Rounded.AutoAwesome, null, tint = Accent) },
                     headlineContent = { Text("Mejor coincidencia automática") },
-                    trailingContent = { if (selectedID == null) Icon(Icons.Rounded.Check, null, tint = Amber) },
+                    trailingContent = { if (selectedID == null) Icon(Icons.Rounded.Check, null, tint = Accent) },
                 )
             }
             items(results, key = { it.id }) { r ->
@@ -158,7 +158,7 @@ fun MatchEditorScreen(nav: NavController, itemID: String, initialFileIDs: List<S
             item {
                 Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 20.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("Aplicar a ${filesScope.size} de ${item.files.size} ficheros", style = MaterialTheme.typography.titleSmall,
-                        color = Amber, modifier = Modifier.weight(1f))
+                        color = Accent, modifier = Modifier.weight(1f))
                     if (item.files.size > 1) TextButton(onClick = {
                         selectedFiles = if (filesScope.size == item.files.size) emptySet() else item.files.map { it.id }.toSet()
                     }) { Text(if (filesScope.size == item.files.size) "Ninguno" else "Todos") }
@@ -190,7 +190,7 @@ fun MatchEditorScreen(nav: NavController, itemID: String, initialFileIDs: List<S
 
 @Composable
 fun SectionTitle(text: String) {
-    Text(text, style = MaterialTheme.typography.titleSmall, color = Amber, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 6.dp))
+    Text(text, style = MaterialTheme.typography.titleSmall, color = Accent, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 6.dp))
 }
 
 @Composable
@@ -202,6 +202,6 @@ private fun ResultRow(name: String, year: String?, poster: String?, subtitle: St
         },
         headlineContent = { Text(name) },
         supportingContent = { Text(listOfNotNull(year, subtitle).joinToString(" · ")) },
-        trailingContent = { if (selected) Icon(Icons.Rounded.Check, null, tint = Amber) },
+        trailingContent = { if (selected) Icon(Icons.Rounded.Check, null, tint = Accent) },
     )
 }

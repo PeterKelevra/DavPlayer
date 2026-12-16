@@ -2,7 +2,7 @@
 // Equivalente a App/Sources/Services/LibraryStore.swift.
 import { create } from 'zustand'
 import { CinemetaClient, type SearchResult } from '../core/cinemeta'
-import { buildLibrary } from '../core/libraryBuilder'
+import { buildLibrary, dedupeFiles } from '../core/libraryBuilder'
 import {
   fileID,
   overrideFileKey,
@@ -217,7 +217,15 @@ export async function scan() {
 
     set({ scanStatus: 'Buscando información…' })
     const items = await buildLibrary({
-      files,
+      files: dedupeFiles(
+        files,
+        (f) => isDownloaded(fileID(f)),
+        // El mismo servidor añadido dos veces (misma URL y usuario) cuenta como uno
+        (id) => {
+          const s = get().servers.find((x) => x.id === id)
+          return s ? `${s.baseURL.toLowerCase().replace(/\/+$/, '')}|${s.username}` : id
+        },
+      ),
       previous: get().items,
       cinemeta,
       overrides: get().overrides,

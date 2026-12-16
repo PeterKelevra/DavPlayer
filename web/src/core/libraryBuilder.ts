@@ -6,6 +6,7 @@ import type { CinemetaClient } from './cinemeta.ts'
 import {
   displayName,
   fileID,
+  fileName,
   overrideFileKey,
   overrideGroupKey,
   type LibraryFile,
@@ -25,6 +26,40 @@ export interface Group {
   /** Claves automáticas (sin mapeo) de los ficheros del grupo. */
   naturalKeys: Set<string>
   override?: MatchOverride
+}
+
+/**
+ * Quita los ficheros repetidos: el mismo vídeo puede aparecer en varias carpetas del servidor
+ * (en Real-Debrid, en /torrents y en /links si se ha reproducido). Mismo servidor, nombre y tamaño
+ * = mismo fichero. Dos servidores con la misma URL y usuario cuentan como el mismo (`serverKey`).
+ * Se conserva la copia descargada en el dispositivo (`preferred`), después la que
+ * no está en /links y, si no, la de ruta más corta.
+ */
+export function dedupeFiles(
+  files: MediaFile[],
+  preferred: (f: MediaFile) => boolean = () => false,
+  serverKey: (serverID: string) => string = (id) => id,
+): MediaFile[] {
+  const rank = (f: MediaFile) => [preferred(f) ? 0 : 1, /^\/links\//i.test(f.path) ? 1 : 0, f.path.length] as const
+  const best = new Map<string, MediaFile>()
+  const out: MediaFile[] = []
+  for (const f of files) {
+    if (f.size === undefined) {
+      out.push(f)
+      continue
+    }
+    const key = `${serverKey(f.serverID)}|${fileName(f).toLowerCase()}|${f.size}`
+    const prev = best.get(key)
+    if (!prev) best.set(key, f)
+    else {
+      const [a, b] = [rank(f), rank(prev)]
+      const i = a.findIndex((v, n) => v !== b[n])
+      if (i >= 0 && a[i] < b[i]) best.set(key, f)
+    }
+  }
+  // Se respeta el orden original
+  const keep = new Set([...best.values(), ...out])
+  return files.filter((f) => keep.has(f))
 }
 
 /** Las películas se agrupan también por año (remakes con mismo título). */

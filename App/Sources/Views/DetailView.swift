@@ -135,6 +135,19 @@ struct DetailView: View {
 
     // MARK: - Series
 
+    /// Agrupa los ficheros del mismo episodio (varias versiones): vienen ordenados por temporada y episodio.
+    static func episodeGroups(_ files: [LibraryFile]) -> [[LibraryFile]] {
+        var groups: [[LibraryFile]] = []
+        for f in files {
+            if let last = groups.last?.first, f.episode != nil, last.episode == f.episode, (last.season ?? 1) == (f.season ?? 1) {
+                groups[groups.count - 1].append(f)
+            } else {
+                groups.append([f])
+            }
+        }
+        return groups
+    }
+
     private func seasons(_ item: LibraryItem) -> some View {
         let available = Array(Set(item.files.map { $0.season ?? 1 })).sorted()
         let season = selectedSeason ?? available.first ?? 1
@@ -149,18 +162,27 @@ struct DetailView: View {
                 Text("Temporada \(season)").font(.headline)
             }
             SeasonDownloadButton(item: item, files: files)
-            ForEach(files) { file in
-                EpisodeRow(item: item, file: file)
+            ForEach(Self.episodeGroups(files), id: \.first!.id) { group in
+                EpisodeRow(item: item, files: group)
                 Divider()
             }
         }
     }
 }
 
+/// Un episodio: miniatura, título y sinopsis una sola vez y, debajo, una fila por fichero (versión)
+/// con Reproducir, calidad, tamaño, descargar y el menú.
 struct EpisodeRow: View {
     @Environment(LibraryStore.self) private var library
     let item: LibraryItem
-    let file: LibraryFile
+    let files: [LibraryFile]
+
+    private var file: LibraryFile { files[0] }
+
+    /// Con varias versiones, la barra de la miniatura es la de la vista más recientemente.
+    private var progress: LibraryStore.PlaybackProgress? {
+        files.compactMap { library.progress[$0.id] }.max { $0.updatedAt < $1.updatedAt }
+    }
 
     private var meta: EpisodeMeta? {
         item.meta?.episodes.first { $0.season == (file.season ?? 1) && $0.episode == file.episode }
@@ -173,18 +195,23 @@ struct EpisodeRow: View {
                     .frame(width: 140, height: 79)
                     .clipShape(RoundedRectangle(cornerRadius: 6))
                     .overlay(alignment: .bottom) {
-                        if let p = library.progress[file.id], p.fraction > 0.02 {
+                        if let p = progress, p.fraction > 0.02 {
                             ProgressView(value: p.fraction).tint(p.isWatched ? .green : .accentColor).padding(3)
                         }
                     }
                 VStack(alignment: .leading, spacing: 4) {
                     Text("\(file.episode ?? 0). \(meta?.name ?? file.file.fileName)").font(.subheadline.bold()).lineLimit(2)
+                    if files.count > 1 {
+                        Text("\(files.count) versiones").font(.caption2).foregroundStyle(.secondary)
+                    }
                     if let overview = meta?.overview {
                         Text(overview).font(.caption).foregroundStyle(.secondary).lineLimit(3)
                     }
                 }
             }
-            FileActionsRow(item: item, file: file, showFileName: false, compact: true)
+            ForEach(files) { f in
+                FileActionsRow(item: item, file: f, showFileName: false, compact: true)
+            }
         }
     }
 }

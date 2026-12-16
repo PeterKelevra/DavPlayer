@@ -231,7 +231,7 @@ fun LibraryScreen(nav: NavController, kind: MediaKind) {
             }
             Box {
                 IconButton(onClick = { menu = true }) {
-                    Icon(Icons.Rounded.FilterList, "Ordenar y filtrar", tint = if (genre != null) Amber else LocalContentColor.current)
+                    Icon(Icons.Rounded.FilterList, "Ordenar y filtrar", tint = if (genre != null) Accent else LocalContentColor.current)
                 }
                 DropdownMenu(menu, onDismissRequest = { menu = false }) {
                     Text("Ordenar por", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp))

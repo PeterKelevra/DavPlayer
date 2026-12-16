@@ -132,6 +132,21 @@ import Testing
         #expect(show?.naturalKeys == ["series|show"])
     }
 
+    @Test func dedupesFilesInSeveralFolders() {
+        let id = UUID(), id2 = UUID()
+        let a = MediaFile(serverID: id, path: "/links/Show.S01E01.mkv", size: 100)
+        let b = MediaFile(serverID: id, path: "/torrents/Show.S01/Show.S01E01.mkv", size: 100)
+        let other = MediaFile(serverID: id, path: "/torrents/Show.S01/Show.S01E02.mkv", size: 100)
+        let otherServer = MediaFile(serverID: id2, path: "/links/Show.S01E01.mkv", size: 100)
+        let differentSize = MediaFile(serverID: id, path: "/torrents/Otra/Show.S01E01.mkv", size: 200)
+        #expect(LibraryBuilder.dedupe([a, b, other, otherServer, differentSize]) == [b, other, otherServer, differentSize])
+        // Si la copia de /links es la descargada, se conserva esa
+        #expect(LibraryBuilder.dedupe([a, b]) { $0 == a } == [a])
+        // El mismo servidor añadido dos veces: misma ruta en los dos
+        let twin = MediaFile(serverID: id2, path: b.path, size: 100)
+        #expect(LibraryBuilder.dedupe([b, twin], serverKey: { _ in "rd|user" }) == [b])
+    }
+
     @Test func groupsMovieParts() {
         let id = UUID()
         let folder = "/torrents/Tetralogia El Señor de los Anillos V.Extendida [MicroHD][1080 px]"

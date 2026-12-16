@@ -1,9 +1,9 @@
 @import 'tailwindcss';
 
 @theme {
-  /* Color de acento de la app iOS (AccentColor) */
-  --color-accent: #f59e1c;
-  --color-accent-soft: #f59e1c26;
+  /* Mismo azul de acento que la app iOS (systemBlue en modo oscuro) */
+  --color-accent: #0a84ff;
+  --color-accent-soft: #0a84ff26;
   --font-sans: -apple-system, BlinkMacSystemFont, 'SF Pro Text', system-ui, 'Segoe UI', Roboto, sans-serif;
 }
 

@@ -39,7 +39,7 @@ fun SettingsScreen(nav: NavController) {
         if (Library.servers.isEmpty()) {
             ListItem(
                 modifier = Modifier.clickable { nav.navigate("server") },
-                leadingContent = { Icon(Icons.Rounded.AddCircle, null, tint = Amber) },
+                leadingContent = { Icon(Icons.Rounded.AddCircle, null, tint = Accent) },
                 headlineContent = { Text("Añadir servidor") },
                 supportingContent = { Text("Real-Debrid: https://dav.real-debrid.com con tu usuario y la contraseña WebDAV de tu cuenta.") },
             )
@@ -93,7 +93,8 @@ fun ServerEditScreen(nav: NavController, serverID: String?) {
     var user by remember { mutableStateOf(existing?.username ?: "") }
     var password by remember { mutableStateOf(existing?.let { Credentials.get(it.id) } ?: "") }
     var showPassword by remember { mutableStateOf(false) }
-    var folders by remember { mutableStateOf(existing?.rootPaths ?: listOf("/")) }
+    // Real-Debrid: /torrents (la raíz también tiene /links, con copias de lo ya reproducido)
+    var folders by remember { mutableStateOf(existing?.rootPaths ?: listOf("/torrents")) }
     var testResult by remember { mutableStateOf<String?>(null) }
     var testing by remember { mutableStateOf(false) }
     var picking by remember { mutableStateOf(false) }
@@ -145,7 +146,7 @@ fun ServerEditScreen(nav: NavController, serverID: String?) {
                     }
                 },
             )
-            Text("Carpetas a escanear", style = MaterialTheme.typography.titleSmall, color = Amber, modifier = Modifier.padding(top = 8.dp))
+            Text("Carpetas a escanear", style = MaterialTheme.typography.titleSmall, color = Accent, modifier = Modifier.padding(top = 8.dp))
             folders.forEach { f ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Rounded.Folder, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -244,7 +245,7 @@ private fun FolderPickerDialog(client: WebDavClient, initial: List<String>, onDi
                             val p = WebDavClient.normalize(e.path)
                             Row(Modifier.fillMaxWidth().clickable { path = p }, verticalAlignment = Alignment.CenterVertically) {
                                 Checkbox(p in selected, onCheckedChange = { selected = if (it) selected + p else selected - p })
-                                Icon(Icons.Rounded.Folder, null, tint = Amber, modifier = Modifier.size(20.dp))
+                                Icon(Icons.Rounded.Folder, null, tint = Accent, modifier = Modifier.size(20.dp))
                                 Spacer(Modifier.width(8.dp))
                                 Text(e.name, Modifier.weight(1f).padding(vertical = 12.dp), maxLines = 1)
                                 Icon(Icons.Rounded.ChevronRight, null)

@@ -60,7 +60,7 @@ export default function PlayerPage() {
       <div className="fixed inset-0 z-50 flex flex-col items-center justify-center gap-4 bg-black p-8 text-center">
         <TriangleAlert className="size-10" />
         <p>{error ?? 'Este vídeo ya no está en el catálogo.'}</p>
-        <button onClick={close} className="rounded-xl bg-accent px-5 py-2.5 font-semibold text-black">
+        <button onClick={close} className="rounded-xl bg-accent px-5 py-2.5 font-semibold text-white">
           Cerrar
         </button>
       </div>

@@ -118,7 +118,7 @@ export function Button({
   type?: 'button' | 'submit'
 }) {
   const styles = {
-    primary: 'bg-accent text-black font-semibold active:brightness-90',
+    primary: 'bg-accent text-white font-semibold active:brightness-90',
     secondary: 'bg-white/10 text-accent active:bg-white/15',
     danger: 'bg-red-500/15 text-red-400 active:bg-red-500/25',
     plain: 'text-accent active:opacity-60',

@@ -3,7 +3,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { isSample, parseFile, parseName } from './filenameParser.ts'
-import { groupFiles } from './libraryBuilder.ts'
+import { dedupeFiles, groupFiles } from './libraryBuilder.ts'
 import { pickBest } from './cinemeta.ts'
 import { davURL, parsePropfind, WebDAVClient } from './webdav.ts'
 import { parseSubtitles, subtitleDisplayName, subtitleLanguage, srtToVtt } from './subtitles.ts'
@@ -133,6 +133,20 @@ test('los mapeos manuales reagrupan y renombran', () => {
   const show = groups.find((g) => g.kind === 'series')
   assert.equal(show?.title, 'Real Show')
   assert.deepEqual([...show!.naturalKeys], ['series|show'])
+})
+
+test('quita ficheros repetidos en varias carpetas (Real-Debrid /links)', () => {
+  const a = { serverID: 's1', path: '/links/Show.S01E01.mkv', size: 100 }
+  const b = { serverID: 's1', path: '/torrents/Show.S01/Show.S01E01.mkv', size: 100 }
+  const other = { serverID: 's1', path: '/torrents/Show.S01/Show.S01E01.mkv'.replace('E01', 'E02'), size: 100 }
+  const otherServer = { serverID: 's2', path: '/links/Show.S01E01.mkv', size: 100 }
+  const differentSize = { serverID: 's1', path: '/torrents/Otra/Show.S01E01.mkv', size: 200 }
+  assert.deepEqual(dedupeFiles([a, b, other, otherServer, differentSize]), [b, other, otherServer, differentSize])
+  // Si la copia de /links es la descargada, se conserva esa
+  assert.deepEqual(dedupeFiles([a, b], (f) => f === a), [a])
+  // El mismo servidor añadido dos veces: misma ruta en los dos
+  const twin = { serverID: 's2', path: b.path, size: 100 }
+  assert.deepEqual(dedupeFiles([b, twin], () => false, () => 'rd|user'), [b])
 })
 
 test('agrupa las partes de una película', () => {

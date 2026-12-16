@@ -592,7 +592,7 @@ export default function Player({
             {source.isLocal ? 'No se pudo reproducir la descarga' : 'Error al reproducir. Comprueba la conexión con el servidor WebDAV.'}
             <span className="mt-2 block text-sm text-zinc-400">{error}</span>
           </p>
-          <button onClick={onClose} className="rounded-xl bg-accent px-5 py-2.5 font-semibold text-black">
+          <button onClick={onClose} className="rounded-xl bg-accent px-5 py-2.5 font-semibold text-white">
             Cerrar
           </button>
         </div>

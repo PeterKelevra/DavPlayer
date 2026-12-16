@@ -110,7 +110,16 @@ private fun AppRoot(start: String) {
                                 }
                             },
                             icon = { Icon(tab.icon, null) },
-                            label = { Text(tab.label) },
+                            // Una sola línea: con letra grande «Descargas» se partía en dos
+                            label = {
+                                Text(
+                                    tab.label,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                )
+                            },
                         )
                     }
                 }

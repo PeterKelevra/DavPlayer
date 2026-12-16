@@ -118,6 +118,20 @@ class LibraryBuilderTests {
         assertEquals(setOf("series|show"), show.naturalKeys)
     }
 
+    @Test fun dedupesFilesInSeveralFolders() {
+        val a = MediaFile("s1", "/links/Show.S01E01.mkv", size = 100)
+        val b = MediaFile("s1", "/torrents/Show.S01/Show.S01E01.mkv", size = 100)
+        val other = MediaFile("s1", "/torrents/Show.S01/Show.S01E02.mkv", size = 100)
+        val otherServer = MediaFile("s2", "/links/Show.S01E01.mkv", size = 100)
+        val differentSize = MediaFile("s1", "/torrents/Otra/Show.S01E01.mkv", size = 200)
+        assertEquals(listOf(b, other, otherServer, differentSize), LibraryBuilder.dedupe(listOf(a, b, other, otherServer, differentSize)))
+        // Si la copia de /links es la descargada, se conserva esa
+        assertEquals(listOf(a), LibraryBuilder.dedupe(listOf(a, b)) { it == a })
+        // El mismo servidor añadido dos veces: misma ruta en los dos
+        val twin = b.copy(serverID = "s2")
+        assertEquals(listOf(b), LibraryBuilder.dedupe(listOf(b, twin), serverKey = { "rd|user" }))
+    }
+
     @Test fun groupsMovieParts() {
         val folder = "/torrents/Tetralogia El Señor de los Anillos V.Extendida [MicroHD][1080 px]"
         val files = (1..4).map { MediaFile("s", "$folder/comunidad${it}M1080.www.newpct.com.mkv") }

@@ -13,6 +13,27 @@ public struct LibraryBuilder: Sendable {
         public var override: MatchOverride?
     }
 
+    /// Quita los ficheros repetidos: el mismo vídeo puede aparecer en varias carpetas del servidor
+    /// (en Real-Debrid, en /torrents y en /links si se ha reproducido). Mismo servidor, nombre y tamaño
+    /// = mismo fichero; dos servidores con la misma URL y usuario cuentan como el mismo (`serverKey`).
+    /// Se conserva la copia descargada (`preferred`), después la que no está en /links
+    /// y, si no, la de ruta más corta.
+    public static func dedupe(_ files: [MediaFile], serverKey: (UUID) -> String = { $0.uuidString },
+                              preferred: (MediaFile) -> Bool = { _ in false }) -> [MediaFile] {
+        func rank(_ f: MediaFile) -> (Int, Int, Int) {
+            (preferred(f) ? 0 : 1, f.path.lowercased().hasPrefix("/links/") ? 1 : 0, f.path.count)
+        }
+        var best: [String: MediaFile] = [:]
+        for f in files {
+            guard let size = f.size else { continue }
+            let key = "\(serverKey(f.serverID))|\(f.fileName.lowercased())|\(size)"
+            if let prev = best[key], rank(prev) <= rank(f) { continue }
+            best[key] = f
+        }
+        let keep = Set(best.values.map(\.id))
+        return files.filter { $0.size == nil || keep.contains($0.id) }
+    }
+
     static func naturalKey(kind: MediaKind, title: String, year: Int?) -> String {
         // Las películas se agrupan también por año (remakes con mismo título).
         "\(kind.rawValue)|\(FilenameParser.normalizedKey(title))" + (kind == .movie ? "|\(year ?? 0)" : "")
