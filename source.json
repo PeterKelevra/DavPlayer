@@ -5,7 +5,7 @@
   "description": "Source de SideStore/AltStore para instalar y actualizar DavPlayer.",
   "iconURL": "https://raw.githubusercontent.com/PeterKelevra/DavPlayer/main/App/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon.png",
   "website": "https://github.com/PeterKelevra/DavPlayer",
-  "tintColor": "F59E1C",
+  "tintColor": "0A84FF",
   "apps": [
     {
       "name": "DavPlayer",
@@ -14,10 +14,19 @@
       "subtitle": "Películas y series desde tu WebDAV",
       "localizedDescription": "Crea un catálogo de películas y series a partir de un servidor WebDAV (Real-Debrid, Zurg, rclone, NAS…) con carátulas y fichas de Cinemeta. Reproductor propio con VLCKit (MKV, HEVC, DTS, subtítulos), búsqueda de subtítulos en español e inglés, descargas para ver sin conexión y envío a VLC.",
       "iconURL": "https://raw.githubusercontent.com/PeterKelevra/DavPlayer/main/App/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon.png",
-      "tintColor": "F59E1C",
+      "tintColor": "0A84FF",
       "category": "entertainment",
       "screenshots": [],
       "versions": [
+        {
+          "version": "0.3.0",
+          "buildVersion": "7",
+          "date": "2026-12-16",
+          "localizedDescription": "Aviso con una notificación al terminar o fallar una descarga. Los episodios con varias versiones salen una sola vez, con una fila por versión (calidad, tamaño, descargar). Ya no aparecen ficheros repetidos (carpetas /torrents y /links de Real-Debrid, o el mismo servidor añadido dos veces).",
+          "downloadURL": "https://github.com/PeterKelevra/DavPlayer/releases/download/v0.3.0/DavPlayer-0.3.0.ipa",
+          "size": 50886588,
+          "minOSVersion": "17.0"
+        },
         {
           "version": "0.2.3",
           "buildVersion": "6",
