@@ -21,7 +21,8 @@ import java.io.File
 
 /**
  * Descargas para ver sin conexión con el gestor de descargas del sistema: siguen aunque la app
- * se cierre, muestran notificación y se reanudan solas si se corta la conexión.
+ * se cierre, muestran el progreso en una notificación y se reanudan solas si se corta la conexión.
+ * Al terminar o fallar se avisa con una notificación propia (DownloadNotifier).
  * Los ficheros van a la carpeta privada de la app (Android/data/com.davplayer.app/files/Descargas).
  */
 object Downloads {
@@ -142,7 +143,8 @@ object Downloads {
             .addRequestHeader("Authorization", client.authorizationHeader)
             .setTitle(record.title + (record.subtitle?.let { " · $it" } ?: ""))
             .setDescription("DavPlayer")
-            .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+            // Solo el progreso: el aviso de terminada/fallida lo da DownloadNotifier (con título y motivo)
+            .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE)
             .setDestinationUri(Uri.fromFile(dest))
             .setAllowedOverMetered(true)
             .setAllowedOverRoaming(true)
@@ -164,12 +166,28 @@ object Downloads {
                 val active = records.values.filter { it.state == State.DOWNLOADING || it.state == State.QUEUED || it.state == State.PAUSED }
                 if (active.isEmpty()) break
                 val updates = withContext(Dispatchers.IO) { active.mapNotNull { query(it) } }
-                if (updates.isNotEmpty()) {
-                    records = records + updates.associateBy { it.id }
-                    save()
-                }
+                applyUpdates(updates)
                 delay(1000)
             }
+        }
+    }
+
+    /** Aviso del sistema de que una descarga ha terminado (bien o mal), aunque la app estuviera cerrada. */
+    fun refreshSystemDownload(systemID: Long) {
+        val r = records.values.firstOrNull { it.systemID == systemID } ?: return
+        query(r)?.let { applyUpdates(listOf(it)) }
+    }
+
+    /** Guarda los cambios de estado y notifica las descargas que acaban de terminar o fallar. */
+    private fun applyUpdates(updates: List<Record>) {
+        if (updates.isEmpty()) return
+        val before = records
+        records = records + updates.associateBy { it.id }
+        save()
+        for (u in updates) {
+            val old = before[u.id]?.state
+            val finished = u.state == State.COMPLETED || u.state == State.FAILED
+            if (finished && old != u.state && old != State.COMPLETED) DownloadNotifier.notify(context, u)
         }
     }
 

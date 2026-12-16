@@ -30,6 +30,11 @@ import com.davplayer.app.ui.*
 import com.davplayer.core.MediaKind
 
 class MainActivity : ComponentActivity() {
+    companion object {
+        /** Abrir directamente la pestaña Descargas (al tocar la notificación de una descarga). */
+        const val EXTRA_OPEN_DOWNLOADS = "openDownloads"
+    }
+
     private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -42,7 +47,8 @@ class MainActivity : ComponentActivity() {
         if (Build.VERSION.SDK_INT >= 33) notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         Library.refreshIfStale()
         val debugDownload = if (isDebuggable) intent.getStringExtra("debugDownload") else null
-        setContent { DavTheme { AppRoot(if (debugDownload != null) "downloads" else "home") } }
+        val openDownloads = debugDownload != null || intent.getBooleanExtra(EXTRA_OPEN_DOWNLOADS, false)
+        setContent { DavTheme { AppRoot(if (openDownloads) "downloads" else "home") } }
         // Solo debug: descarga el fichero más pequeño del título indicado.
         debugDownload?.let { title ->
             Library.items.firstOrNull { it.displayName.equals(title, ignoreCase = true) }?.let { item ->

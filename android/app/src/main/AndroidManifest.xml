@@ -39,6 +39,15 @@
             android:supportsPictureInPicture="false"
             android:theme="@style/Theme.DavPlayer.Player" />
 
+        <!-- Aviso del gestor de descargas al terminar o fallar (también con la app cerrada). -->
+        <receiver
+            android:name=".data.DownloadCompleteReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.DOWNLOAD_COMPLETE" />
+            </intent-filter>
+        </receiver>
+
         <!-- Para pasar a VLC los vídeos descargados. -->
         <provider
             android:name="androidx.core.content.FileProvider"

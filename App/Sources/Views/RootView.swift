@@ -49,6 +49,11 @@ struct RootView: View {
             }
         }
         #endif
+        .onChange(of: DownloadManager.shared.openDownloadsRequested) { _, requested in
+            guard requested else { return }
+            tab = 3
+            DownloadManager.shared.openDownloadsRequested = false
+        }
         .fullScreenCover(item: $library.nowPlaying) { request in
             PlayerView(request: request)
         }

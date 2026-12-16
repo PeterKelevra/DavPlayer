@@ -31,6 +31,8 @@ final class DownloadManager {
     }
 
     private(set) var records: [String: Record] = [:]
+    /// Se pone a true al tocar la notificación de una descarga: RootView abre la pestaña Descargas.
+    var openDownloadsRequested = false
     @ObservationIgnored var backgroundCompletionHandler: (() -> Void)?
     @ObservationIgnored private var lastSave = Date.distantPast
     @ObservationIgnored private var session: URLSession!
@@ -84,6 +86,7 @@ final class DownloadManager {
     // MARK: - Acciones
 
     func download(_ lf: LibraryFile, of item: LibraryItem) {
+        DownloadNotifier.requestAuthorizationIfNeeded()
         let file = lf.file
         guard records[file.id]?.state != .completed, records[file.id]?.state != .downloading else { return }
         let folder = Self.sanitize(item.displayName + (item.displayYear.map { " (\($0))" } ?? ""))
@@ -229,6 +232,7 @@ final class DownloadManager {
         }
         records[id] = r
         save(force: true)
+        DownloadNotifier.notify(title: r.title, subtitle: r.subtitle, error: error, interrupted: resumeData != nil)
     }
 
     fileprivate func finishBackgroundEvents() {

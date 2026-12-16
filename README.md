@@ -5,7 +5,7 @@ Reproductor para iOS/iPadOS, Android y web (PWA) al estilo de Infuse o VidHub. C
 - **Catálogo**: escanea el WebDAV de forma recursiva, interpreta los nombres de release (`S01E02`, `1x02`, `Cap.205`, año, calidad…) y busca carátula, fondo, sinopsis y episodios en Cinemeta.
 - **Reproductor propio con VLCKit**: MKV, HEVC, AV1, DTS, TrueHD, subtítulos ASS/PGS y selección de pistas de audio y subtítulos. Guarda por dónde vas en cada fichero para poder continuar.
 - **Reproductor externo**: «Abrir en VLC» (URL scheme `vlc-x-callback`).
-- **Descargas offline** en segundo plano, con pausa y reanudación, y una notificación al terminar o fallar en la web. Las carátulas llevan un icono: verde si está descargado entero, naranja si es una descarga parcial de una serie. Los ficheros también se ven desde la app Archivos.
+- **Descargas offline** en segundo plano, con pausa y reanudación, y una notificación al terminar o fallar (también en Android y en la web). Las carátulas llevan un icono: verde si está descargado entero, naranja si es una descarga parcial de una serie. Los ficheros también se ven desde la app Archivos.
 - Las contraseñas se guardan en el Llavero.
 
 ## Instalar en el iPhone (SideStore)
