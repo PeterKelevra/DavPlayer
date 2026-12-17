@@ -9,9 +9,13 @@ let downloadLog = Logger(subsystem: "DavPlayer", category: "downloads")
 /// Descargas en segundo plano (siguen aunque la app se cierre o el iPhone se bloquee).
 /// Los ficheros se guardan en Documents/Descargas, visibles también desde la app Archivos.
 ///
-/// Se descargan por tramos con peticiones Range y se van juntando en «<nombre>.part»: así se
-/// pueden pausar y reanudar aunque el servidor (Real-Debrid) no dé a iOS datos para reanudar
-/// (le faltan ETag/Last-Modified). Al pausar se pierde como mucho el tramo en curso.
+/// Lo descargado se va guardando en «<nombre>.part» y se continúa con peticiones Range, así que
+/// se puede pausar y reanudar aunque el servidor (Real-Debrid) no dé a iOS datos para reanudar
+/// (le faltan ETag/Last-Modified):
+/// - Con la app abierta descarga ForegroundTransfers, que escribe según llegan los datos: al pausar
+///   no se pierde nada.
+/// - Al pasar a segundo plano, lo que falta se pide a la sesión en segundo plano de iOS (sigue con la
+///   app cerrada). Pausar esa parte pierde lo que lleve, porque iOS no deja aprovecharlo.
 @MainActor
 @Observable
 final class DownloadManager {
@@ -36,17 +40,6 @@ final class DownloadManager {
         var fraction: Double { totalBytes > 0 ? Double(bytesWritten) / Double(totalBytes) : 0 }
     }
 
-    /// Tamaño de cada tramo con la app abierta. En segundo plano se pide el resto de una vez,
-    /// porque iOS puede retrasar las tareas nuevas creadas con la app en segundo plano.
-    nonisolated static let chunkSize: Int64 = {
-        #if DEBUG
-        // Pruebas: `-debugChunkMB 8` para tramos pequeños.
-        let mb = UserDefaults.standard.integer(forKey: "debugChunkMB")
-        if mb > 0 { return Int64(mb) * 1024 * 1024 }
-        #endif
-        return 256 * 1024 * 1024
-    }()
-
     private(set) var records: [String: Record] = [:]
     /// Se pone a true al tocar la notificación de una descarga: RootView abre la pestaña Descargas.
     var openDownloadsRequested = false
@@ -56,6 +49,18 @@ final class DownloadManager {
     @ObservationIgnored private let delegate = DownloadDelegate()
     /// Descargas reanudadas con resumeData: si el servidor ya no acepta continuar, se sigue desde el .part.
     @ObservationIgnored private var resumedFromData: Set<String> = []
+    /// Reintentos seguidos tras cortes de red con la app abierta.
+    @ObservationIgnored private var retries: [String: Int] = [:]
+    @ObservationIgnored private var handoffTask: UIBackgroundTaskIdentifier = .invalid
+    /// Desde dónde siguió cada descarga al pasar a segundo plano.
+    @ObservationIgnored private var backgroundStart: [String: Int64] = [:]
+    @ObservationIgnored private lazy var foreground = ForegroundTransfers(events: .init(
+        progress: { id, written, total in
+            Task { @MainActor in DownloadManager.shared.didProgress(id: id, written: written, total: total) }
+        },
+        completed: { id, outcome in
+            Task { @MainActor in DownloadManager.shared.foregroundCompleted(id: id, outcome: outcome) }
+        }))
 
     /// Si la app está en primer plano (se lee desde el hilo del delegado).
     nonisolated static let appIsActive = OSAllocatedUnfairLock(initialState: true)
@@ -76,10 +81,16 @@ final class DownloadManager {
         config.httpMaximumConnectionsPerHost = 3
         session = URLSession(configuration: config, delegate: delegate, delegateQueue: nil)
         let center = NotificationCenter.default
-        center.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: nil) { _ in
+        center.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
             Self.appIsActive.withLock { $0 = true }
+            MainActor.assumeIsolated { DownloadManager.shared.takeBackToForeground() }
         }
-        center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: nil) { _ in
+        // Se entrega a segundo plano al dejar de estar activa (aún en primer plano): las tareas creadas
+        // con la app ya en segundo plano iOS puede tratarlas como no urgentes y retrasarlas.
+        center.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { DownloadManager.shared.handOffToBackground() }
+        }
+        center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { _ in
             Self.appIsActive.withLock { $0 = false }
         }
         reconcile()
@@ -132,8 +143,8 @@ final class DownloadManager {
         save(force: true)
     }
 
-    /// Pausa al momento (la interfaz no espera al sistema). Lo ya juntado en el .part se conserva;
-    /// si el servidor lo permite, URLSession entrega además datos para seguir el tramo en curso.
+    /// Pausa al momento (la interfaz no espera al sistema). Lo ya escrito en el .part se conserva;
+    /// si es una tarea en segundo plano y el servidor lo permite, URLSession da datos para seguirla.
     func pause(_ record: Record) {
         guard var r = records[record.id], r.state == .downloading || r.state == .queued else { return }
         r.state = .paused
@@ -141,7 +152,9 @@ final class DownloadManager {
         r.bytesWritten = Self.partSize(r.relativePath)
         records[record.id] = r
         resumedFromData.remove(record.id)
+        retries[record.id] = nil
         save(force: true)
+        foreground.stop(id: record.id, reason: .pause)
         session.getAllTasks { tasks in
             for task in tasks where Self.fileID(of: task) == record.id {
                 guard let download = task as? URLSessionDownloadTask else { task.cancel(); continue }
@@ -171,6 +184,8 @@ final class DownloadManager {
     }
 
     func delete(_ record: Record) {
+        foreground.stop(id: record.id, reason: .pause)
+        retries[record.id] = nil
         session.getAllTasks { tasks in
             tasks.filter { Self.fileID(of: $0) == record.id }.forEach { $0.cancel() }
         }
@@ -187,53 +202,141 @@ final class DownloadManager {
 
     // MARK: - Interno
 
+    /// Petición autenticada al fichero, o nil (y la descarga marcada como fallida) si no se puede.
+    private func request(for record: Record) -> URLRequest? {
+        guard let client = LibraryStore.shared.client(for: record.file.serverID) else {
+            records[record.id]?.state = .failed
+            records[record.id]?.errorMessage = "Servidor no encontrado"
+            return nil
+        }
+        if LibraryStore.shared.isPasswordMissing(record.file.serverID) {
+            records[record.id]?.state = .failed
+            records[record.id]?.errorMessage = "Falta la contraseña del servidor «\(client.config.name)». Vuelve a escribirla en Ajustes."
+            return nil
+        }
+        var request = URLRequest(url: client.url(for: record.file.path))
+        request.setValue(client.authorizationHeader, forHTTPHeaderField: "Authorization")
+        return request
+    }
+
     private func start(_ record: Record) {
-        let task: URLSessionDownloadTask
         let offset = Self.partSize(record.relativePath)
         if let data = record.resumeData {
-            // Los datos de reanudar son del tramo que empieza donde acaba el .part.
-            task = session.downloadTask(withResumeData: data)
+            // Datos de reanudar de una tarea en segundo plano (servidores que lo permiten).
+            let task = session.downloadTask(withResumeData: data)
             task.taskDescription = Self.describe(id: record.id, relativePath: record.relativePath, offset: offset, total: record.totalBytes)
             resumedFromData.insert(record.id)
+            task.resume()
         } else {
             resumedFromData.remove(record.id)
-            guard let client = LibraryStore.shared.client(for: record.file.serverID) else {
-                records[record.id]?.state = .failed
-                records[record.id]?.errorMessage = "Servidor no encontrado"
-                return
+            guard let request = request(for: record) else { return }
+            if Self.appIsActive.withLock({ $0 }) {
+                foreground.start(id: record.id, request: request, part: Self.partURL(record.relativePath),
+                                 dest: Self.downloadsDirectory.appendingPathComponent(record.relativePath),
+                                 total: record.totalBytes)
+            } else {
+                Self.backgroundTask(session, request: request, id: record.id, relativePath: record.relativePath,
+                                    offset: offset, total: record.totalBytes).resume()
             }
-            if LibraryStore.shared.isPasswordMissing(record.file.serverID) {
-                records[record.id]?.state = .failed
-                records[record.id]?.errorMessage = "Falta la contraseña del servidor «\(client.config.name)». Vuelve a escribirla en Ajustes."
-                return
-            }
-            var request = URLRequest(url: client.url(for: record.file.path))
-            request.setValue(client.authorizationHeader, forHTTPHeaderField: "Authorization")
-            task = Self.chunkTask(session, request: request, id: record.id, relativePath: record.relativePath,
-                                  offset: offset, total: record.totalBytes, foreground: true)
         }
         records[record.id]?.resumeData = nil
         records[record.id]?.state = .downloading
         records[record.id]?.bytesWritten = offset
-        task.resume()
     }
 
-    /// Tarea para el tramo que empieza en `offset` (en segundo plano, todo lo que falte).
-    nonisolated static func chunkTask(_ session: URLSession, request: URLRequest, id: String, relativePath: String,
-                                      offset: Int64, total: Int64, foreground: Bool) -> URLSessionDownloadTask {
+    /// Tarea en segundo plano para todo lo que falte a partir de `offset`.
+    nonisolated static func backgroundTask(_ session: URLSession, request: URLRequest, id: String, relativePath: String,
+                                           offset: Int64, total: Int64) -> URLSessionDownloadTask {
         var request = request
-        if total > 0 {
-            let end = foreground ? min(offset + chunkSize, total) - 1 : total - 1
-            request.setValue("bytes=\(offset)-\(end)", forHTTPHeaderField: "Range")
-        } else if offset > 0 {
-            request.setValue("bytes=\(offset)-", forHTTPHeaderField: "Range")
-        } else {
-            request.setValue(nil, forHTTPHeaderField: "Range")
-        }
+        request.setValue(offset > 0 ? "bytes=\(offset)-" : nil, forHTTPHeaderField: "Range")
         let task = session.downloadTask(with: request)
         task.taskDescription = describe(id: id, relativePath: relativePath, offset: offset, total: total)
-        if total > 0 { task.countOfBytesClientExpectsToReceive = foreground ? min(chunkSize, total - offset) : total - offset }
+        if total > 0 { task.countOfBytesClientExpectsToReceive = max(total - offset, 0) }
         return task
+    }
+
+    /// La app deja de estar activa: las descargas con la app abierta se paran (lo escrito se queda) y
+    /// siguen en la sesión de segundo plano desde ese punto. La tarea nueva se crea ya: si la de primer
+    /// plano escribe algún dato más, se descarta, porque al guardar se recorta el .part a su inicio.
+    fileprivate func handOffToBackground() {
+        let ids = foreground.activeIDs
+        guard !ids.isEmpty else { return }
+        if handoffTask == .invalid {
+            handoffTask = UIApplication.shared.beginBackgroundTask(withName: "Descargas") { [weak self] in
+                self?.endHandoffTask()
+            }
+        }
+        for id in ids {
+            foreground.stop(id: id, reason: .handoff)
+            guard let r = records[id], r.state == .downloading, let request = request(for: r) else { continue }
+            let offset = Self.partSize(r.relativePath)
+            backgroundStart[id] = offset
+            Self.backgroundTask(session, request: request, id: id, relativePath: r.relativePath,
+                                offset: offset, total: r.totalBytes).resume()
+        }
+    }
+
+    private func endHandoffTask() {
+        guard handoffTask != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(handoffTask)
+        handoffTask = .invalid
+    }
+
+    /// Lo máximo que se tira al volver a primer plano: la tarea en segundo plano no deja aprovechar lo
+    /// que lleve, así que solo se cambia si ha avanzado poco (p. ej. tras mirar una notificación).
+    private static let maxDiscardOnReturn: Int64 = 128 * 1024 * 1024
+
+    /// La app vuelve a estar activa: las descargas en segundo plano que acaban de empezar pasan a primer
+    /// plano, para que al pausar no se pierda nada.
+    fileprivate func takeBackToForeground() {
+        endHandoffTask()
+        session.getAllTasks { tasks in
+            Task { @MainActor in
+                for task in tasks where task.state == .running {
+                    guard let id = Self.fileID(of: task), let r = self.records[id], r.state == .downloading,
+                          r.resumeData == nil else { continue }
+                    let advanced = task.countOfBytesReceived
+                    guard advanced < Self.maxDiscardOnReturn else { continue }
+                    task.cancel()
+                    self.backgroundStart[id] = nil
+                    self.start(r)
+                }
+            }
+        }
+    }
+
+    /// Una descarga en segundo plano ha guardado su parte y la app está abierta: sigue aquí.
+    fileprivate func continueInForeground(id: String) {
+        guard let r = records[id], r.state == .downloading else { return }
+        start(r)
+    }
+
+    fileprivate func foregroundCompleted(id: String, outcome: ForegroundTransfers.Outcome) {
+        switch outcome {
+        case .finished:
+            retries[id] = nil
+            didFinish(id: id, error: nil, resumeData: nil)
+        case .cancelled:
+            break   // pausa o borrado: ya está reflejado
+        case .handoff:
+            // La tarea en segundo plano ya se creó al entregarla.
+            if foreground.activeIDs.isEmpty { endHandoffTask() }
+        case .failed(let message, let retryable):
+            guard let r = records[id], r.state == .downloading else { return }
+            let attempt = (retries[id] ?? 0) + 1
+            if retryable, attempt <= 5 {
+                // Corte de red: se reintenta solo desde lo ya descargado.
+                retries[id] = attempt
+                records[id]?.errorMessage = "Reintentando… (\(message))"
+                Task {
+                    try? await Task.sleep(for: .seconds(Double(2 * attempt)))
+                    if let r = self.records[id], r.state == .downloading, !self.foreground.isActive(id) { self.start(r) }
+                }
+            } else {
+                retries[id] = nil
+                didFinish(id: id, error: message, resumeData: nil)
+            }
+        }
     }
 
     /// Al arrancar, sincroniza el estado guardado con las tareas que sigan vivas en el sistema.
@@ -309,6 +412,7 @@ final class DownloadManager {
         r.bytesWritten = written
         if total > 0 { r.totalBytes = total }
         r.state = .downloading
+        r.errorMessage = nil
         records[id] = r
         resumedFromData.remove(id)
         save(force: false)
@@ -327,8 +431,8 @@ final class DownloadManager {
         // Se modifica una copia: leer y escribir `records` en la misma sentencia
         // viola la exclusividad de Swift y aborta la app (fallo al llegar al 100%).
         guard var r = records[id] else { return }
-        // Pausada mientras tanto: el aviso tardío del sistema no cuenta.
-        if error != nil, r.state == .paused { return }
+        // Pausada o ya terminada mientras tanto: el aviso tardío del sistema no cuenta.
+        if error != nil, r.state == .paused || r.state == .completed { return }
         // Falló al reanudar con datos caducados sin recibir nada: se sigue desde el .part.
         if error != nil, resumeData == nil, resumedFromData.remove(id) != nil {
             r.resumeData = nil
@@ -426,13 +530,20 @@ final class DownloadDelegate: NSObject, URLSessionDownloadDelegate, @unchecked S
             let committed = try Self.append(location, to: part, at: offset)
             let total = range.total ?? expected
             if total > 0, committed < total {
-                // Siguiente tramo, creado ya aquí: con la app en segundo plano puede no haber otra ocasión.
-                guard let original = downloadTask.originalRequest else { throw URLError(.badURL) }
-                let foreground = DownloadManager.appIsActive.withLock { $0 }
-                let next = DownloadManager.chunkTask(session, request: original, id: id, relativePath: rel,
-                                                     offset: committed, total: total, foreground: foreground)
-                next.resume()
-                Task { @MainActor in DownloadManager.shared.didCommitChunk(id: id, committed: committed, total: total) }
+                // Faltan datos (respuesta más corta de lo pedido): se sigue desde lo guardado.
+                // Con la app abierta, en primer plano; si no, otra tarea en segundo plano, creada
+                // ya aquí porque con la app en segundo plano puede no haber otra ocasión.
+                if DownloadManager.appIsActive.withLock({ $0 }) {
+                    Task { @MainActor in
+                        DownloadManager.shared.didCommitChunk(id: id, committed: committed, total: total)
+                        DownloadManager.shared.continueInForeground(id: id)
+                    }
+                } else {
+                    guard let original = downloadTask.originalRequest else { throw URLError(.badURL) }
+                    DownloadManager.backgroundTask(session, request: original, id: id, relativePath: rel,
+                                                   offset: committed, total: total).resume()
+                    Task { @MainActor in DownloadManager.shared.didCommitChunk(id: id, committed: committed, total: total) }
+                }
                 return
             }
             finish(id: id, from: part, to: dest)
