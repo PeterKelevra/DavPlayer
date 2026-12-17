@@ -40,6 +40,14 @@ export default function DetailPage() {
     [items, itemID, anchor],
   )
   const [editor, setEditor] = useState<LibraryFile[] | 'all' | null>(null)
+  // true cuando la imagen de cabecera ya ha salido de la pantalla
+  const [scrolled, setScrolled] = useState(false)
+  useEffect(() => {
+    const onScroll = () => setScrolled(scrollY > 260)
+    onScroll()
+    addEventListener('scroll', onScroll, { passive: true })
+    return () => removeEventListener('scroll', onScroll)
+  }, [])
   const [menu, setMenu] = useState(false)
 
   useEffect(() => {
@@ -64,19 +72,29 @@ export default function DetailPage() {
   const rating = Number(meta?.imdbRating)
   return (
     <div className="pb-8">
+      {/* Volver y opciones: fijos arriba, flotando sobre la imagen y el contenido al hacer scroll */}
+      <div
+        className={cn(
+          'pt-safe pointer-events-none fixed inset-x-0 top-0 z-30 flex items-center gap-2 pb-1 transition-colors duration-200 px-[max(0.5rem,env(safe-area-inset-left),env(safe-area-inset-right))]',
+          // Pasada la imagen aparece una barra (como en iOS) para que el contenido no quede bajo la barra de estado
+          scrolled ? 'border-b border-white/10 bg-black/95 backdrop-blur-xl' : 'border-b border-transparent',
+        )}
+      >
+        <BackButton />
+        <p className={cn('min-w-0 flex-1 truncate text-center text-[17px] font-semibold transition-opacity', scrolled ? 'opacity-100' : 'opacity-0')}>
+          {displayName(item)}
+        </p>
+        <button
+          onClick={() => setMenu(true)}
+          className="pointer-events-auto mt-1 flex size-10 items-center justify-center rounded-full bg-black/50 backdrop-blur active:bg-black/70"
+          aria-label="Más opciones"
+        >
+          <Ellipsis className="size-5" />
+        </button>
+      </div>
       <div className="relative h-[340px] overflow-hidden bg-zinc-900">
         <Img src={meta?.background ?? meta?.poster} className="absolute inset-0 size-full object-cover" />
         <div className="absolute inset-0 bg-gradient-to-b from-black/40 via-transparent to-black" />
-        <div className="pt-safe absolute inset-x-0 top-0 flex items-center justify-between px-2">
-          <BackButton />
-          <button
-            onClick={() => setMenu(true)}
-            className="mt-1 flex size-10 items-center justify-center rounded-full bg-black/40 backdrop-blur active:bg-black/60"
-            aria-label="Más opciones"
-          >
-            <Ellipsis className="size-5" />
-          </button>
-        </div>
         <div className="absolute inset-x-0 bottom-0 space-y-1.5 p-4">
           <div className="flex items-end gap-3">
             {meta?.logo ? (
@@ -171,7 +189,7 @@ function BackButton() {
   return (
     <button
       onClick={() => (history.state?.idx > 0 ? navigate(-1) : navigate('/'))}
-      className="mt-1 flex size-10 items-center justify-center rounded-full bg-black/40 backdrop-blur active:bg-black/60"
+      className="pointer-events-auto mt-1 flex size-10 items-center justify-center rounded-full bg-black/50 backdrop-blur active:bg-black/70"
       aria-label="Atrás"
     >
       <ChevronLeft className="size-6" />
