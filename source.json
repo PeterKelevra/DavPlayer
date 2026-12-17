@@ -19,6 +19,15 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "0.3.7",
+          "buildVersion": "14",
+          "date": "2026-12-17",
+          "localizedDescription": "Descargas con barra de espacio ocupado y disponible. Web: descarga con una sola petición de rango.",
+          "downloadURL": "https://github.com/PeterKelevra/DavPlayer/releases/download/v0.3.7/DavPlayer-0.3.7.ipa",
+          "size": 50976792,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "0.3.6",
           "buildVersion": "13",
           "date": "2026-12-17",
