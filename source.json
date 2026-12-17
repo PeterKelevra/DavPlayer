@@ -19,6 +19,15 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "0.3.6",
+          "buildVersion": "13",
+          "date": "2026-12-17",
+          "localizedDescription": "iOS: si cierras la app con una descarga en curso, al volver a abrirla se retoma sola desde donde iba (ya no hace falta pausar y reanudar).",
+          "downloadURL": "https://github.com/PeterKelevra/DavPlayer/releases/download/v0.3.6/DavPlayer-0.3.6.ipa",
+          "size": 50967380,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "0.3.5",
           "buildVersion": "12",
           "date": "2026-12-17",
