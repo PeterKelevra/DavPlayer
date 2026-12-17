@@ -19,6 +19,15 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "0.3.4",
+          "buildVersion": "11",
+          "date": "2026-12-17",
+          "localizedDescription": "Descargas: ahora se pueden pausar y reanudar desde donde iban en iOS y Android (en Android también desde la notificación, y se reintentan solas si se corta la conexión). Reproductor iOS: los subtítulos descargados aparecen con su nombre, se recuerdan el audio y los subtítulos elegidos en cada archivo, «Rellenar pantalla» ya funciona y se puede elegir el tamaño de los subtítulos.",
+          "downloadURL": "https://github.com/PeterKelevra/DavPlayer/releases/download/v0.3.4/DavPlayer-0.3.4.ipa",
+          "size": 50939848,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "0.3.3",
           "buildVersion": "10",
           "date": "2026-12-17",
