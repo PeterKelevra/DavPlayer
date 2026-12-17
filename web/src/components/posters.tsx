@@ -1,8 +1,8 @@
 import { Link } from 'react-router'
-import { ArrowDownCircle, CircleDashed } from 'lucide-react'
+import { ArrowDownCircle, CircleDashed, X } from 'lucide-react'
 import { displayName, displayYear, episodeMeta, type LibraryFile, type LibraryItem } from '../core/models'
 import { downloadBadge, useDownloads } from '../offline/downloads'
-import { isWatched, progressFraction, useLibrary } from '../store/library'
+import { isWatched, markWatched, progressFraction, useLibrary } from '../store/library'
 import { Img, ProgressBar, RatingBadge, cn } from './ui'
 import { usePlay } from '../player/usePlay'
 
@@ -69,17 +69,28 @@ export function ContinueCard({ item, file }: { item: LibraryItem; file: LibraryF
   const play = usePlay()
   const thumb = episodeMeta(item, file)?.thumbnail ?? item.meta?.background ?? item.meta?.poster
   return (
-    <button onClick={() => play(file.id)} className="w-[220px] text-left active:opacity-70">
-      <div className="relative h-[124px] overflow-hidden rounded-lg bg-zinc-800">
-        <Img src={thumb} className="absolute inset-0 size-full object-cover" />
-        {progress ? <ProgressBar value={progressFraction(progress)} className="absolute inset-x-1.5 bottom-1.5" /> : null}
-      </div>
-      <div className="mt-1 truncate text-xs font-semibold">{displayName(item)}</div>
-      {file.episode !== undefined ? (
-        <div className="text-[11px] text-zinc-500">
-          T{file.season ?? 1} · E{file.episode}
+    <div className="relative w-[220px]">
+      <button onClick={() => play(file.id)} className="w-full text-left active:opacity-70">
+        <div className="relative h-[124px] overflow-hidden rounded-lg bg-zinc-800">
+          <Img src={thumb} className="absolute inset-0 size-full object-cover" />
+          {progress ? <ProgressBar value={progressFraction(progress)} className="absolute inset-x-1.5 bottom-1.5" /> : null}
         </div>
-      ) : null}
-    </button>
+        <div className="mt-1 truncate text-xs font-semibold">{displayName(item)}</div>
+        {file.episode !== undefined ? (
+          <div className="text-[11px] text-zinc-500">
+            T{file.season ?? 1} · E{file.episode}
+          </div>
+        ) : null}
+      </button>
+      {/* Quitar de la fila: se borra el punto guardado (queda como sin ver) */}
+      <button
+        onClick={() => markWatched(file.id, false)}
+        aria-label={`Quitar ${displayName(item)} de Continuar viendo`}
+        title="Quitar de Continuar viendo"
+        className="absolute top-1 right-1 flex size-7 items-center justify-center rounded-full bg-black/60 text-zinc-100 active:bg-black/80"
+      >
+        <X className="size-3.5" />
+      </button>
+    </div>
   )
 }

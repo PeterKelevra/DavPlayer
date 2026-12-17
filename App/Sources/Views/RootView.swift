@@ -205,24 +205,38 @@ struct ContinueCard: View {
     let file: LibraryFile
 
     var body: some View {
-        Button {
-            library.nowPlaying = PlaybackRequest(item: item, file: file)
-        } label: {
-            VStack(alignment: .leading, spacing: 4) {
-                ZStack(alignment: .bottom) {
-                    CachedImage(url: thumbnail) { $0.resizable().scaledToFill() } placeholder: { Color.gray.opacity(0.3) }
-                        .frame(width: 220, height: 124)
-                        .clipped()
-                    ProgressView(value: library.progress[file.id]?.fraction ?? 0).tint(.accentColor)
-                        .padding(6)
+        ZStack(alignment: .topTrailing) {
+            Button {
+                library.nowPlaying = PlaybackRequest(item: item, file: file)
+            } label: {
+                VStack(alignment: .leading, spacing: 4) {
+                    ZStack(alignment: .bottom) {
+                        CachedImage(url: thumbnail) { $0.resizable().scaledToFill() } placeholder: { Color.gray.opacity(0.3) }
+                            .frame(width: 220, height: 124)
+                            .clipped()
+                        ProgressView(value: library.progress[file.id]?.fraction ?? 0).tint(.accentColor)
+                            .padding(6)
+                    }
+                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                    Text(item.displayName).font(.caption.bold()).lineLimit(1)
+                    if let e = file.episode {
+                        Text("T\(file.season ?? 1) · E\(e)").font(.caption2).foregroundStyle(.secondary)
+                    }
                 }
-                .clipShape(RoundedRectangle(cornerRadius: 8))
-                Text(item.displayName).font(.caption.bold()).lineLimit(1)
-                if let e = file.episode {
-                    Text("T\(file.season ?? 1) · E\(e)").font(.caption2).foregroundStyle(.secondary)
-                }
+                .frame(width: 220)
             }
-            .frame(width: 220)
+            // Quitar de la fila: se borra el punto guardado (queda como sin ver)
+            Button {
+                library.markWatched(file.id, watched: false)
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 28, height: 28)
+                    .background(.black.opacity(0.6), in: Circle())
+                    .padding(4)
+            }
+            .accessibilityLabel("Quitar \(item.displayName) de Continuar viendo")
         }
     }
 

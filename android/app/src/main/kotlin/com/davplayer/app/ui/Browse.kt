@@ -1,6 +1,7 @@
 package com.davplayer.app.ui
 
 import android.net.Uri
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -9,6 +10,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
@@ -156,6 +158,15 @@ private fun ContinueCard(item: LibraryItem, file: LibraryFile, nav: NavControlle
                     modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(8.dp).height(4.dp),
                     trackColor = Color.Black.copy(alpha = 0.5f),
                 )
+                // Quitar de la fila: se borra el punto guardado (queda como sin ver)
+                Box(
+                    Modifier.align(Alignment.TopEnd).padding(4.dp).size(28.dp).clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.6f))
+                        .clickable { Library.markWatched(file.id, false) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(Icons.Rounded.Close, "Quitar de Continuar viendo", tint = Color.White, modifier = Modifier.size(16.dp))
+                }
             }
         }
         Spacer(Modifier.height(6.dp))
