@@ -142,7 +142,7 @@ fun ServerEditScreen(nav: NavController, serverID: String?) {
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                 trailingIcon = {
                     IconButton(onClick = { showPassword = !showPassword }) {
-                        Icon(if (showPassword) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, "Mostrar contraseña")
+                        Icon(if (showPassword) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, if (showPassword) "Ocultar contraseña" else "Mostrar contraseña")
                     }
                 },
             )

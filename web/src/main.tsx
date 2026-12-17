@@ -4,8 +4,11 @@ import { loadLibrary, refreshIfStale } from './store/library'
 import { loadDownloads } from './offline/downloads'
 import { loadSubtitles } from './store/subtitles'
 import { loadLibmedia } from './player/libmedia'
+import { watchViewportGap } from './viewportGap'
 import App from './App'
 import './index.css'
+
+watchViewportGap()
 
 // El estado se lee de IndexedDB antes de pintar (si no, el catálogo parecería vacío un instante)
 async function start() {

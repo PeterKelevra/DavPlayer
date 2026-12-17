@@ -40,6 +40,14 @@ textarea {
   display: none;
 }
 
+.to-screen-bottom {
+  /* Ver src/viewportGap.ts: baja hasta el borde real de la pantalla en iOS */
+  bottom: calc(-1 * var(--viewport-gap, 0px));
+}
+.toast-bottom {
+  bottom: calc(6rem - var(--viewport-gap, 0px));
+}
+
 .pt-safe {
   padding-top: env(safe-area-inset-top);
 }

@@ -35,7 +35,7 @@ function Layout() {
         <Outlet />
       </main>
       {inPlayer ? null : (
-        <nav className="pb-safe fixed inset-x-0 bottom-0 z-40 border-t border-white/10 bg-zinc-950/90 backdrop-blur-xl">
+        <nav className="pb-safe to-screen-bottom fixed inset-x-0 bottom-0 z-40 border-t border-white/10 bg-zinc-950/90 backdrop-blur-xl">
           <div className="mx-auto flex h-[52px] max-w-xl">
             {TABS.map(({ to, label, icon: Icon }) => (
               <NavLink

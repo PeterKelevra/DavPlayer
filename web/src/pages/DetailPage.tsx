@@ -319,7 +319,11 @@ function FileActions({
       )}
     >
       <Play className={cn('fill-current', compact ? 'size-3.5' : 'size-4.5')} />
-      {resumable ? 'Continuar' : 'Reproducir'}
+      {/* «Continuar» y «Reproducir» con el mismo ancho: se reserva el de la palabra más larga */}
+      <span className="grid text-left">
+        <span className="invisible col-start-1 row-start-1">Reproducir</span>
+        <span className="col-start-1 row-start-1">{resumable ? 'Continuar' : 'Reproducir'}</span>
+      </span>
     </button>
   )
   const more = (

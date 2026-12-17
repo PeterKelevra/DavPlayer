@@ -355,7 +355,11 @@ private fun VersionRow(item: LibraryItem, f: LibraryFile, nav: NavController) {
             FilledTonalButton(onClick = { context.play(item.id, f.id) }, contentPadding = PaddingValues(horizontal = 12.dp), modifier = Modifier.height(36.dp)) {
                 Icon(Icons.Rounded.PlayArrow, null, Modifier.size(18.dp))
                 Spacer(Modifier.width(4.dp))
-                Text(if (resumable) "Continuar" else "Reproducir", style = MaterialTheme.typography.labelLarge)
+                // «Continuar» y «Reproducir» con el mismo ancho: se reserva el de la palabra más larga
+                Box {
+                    Text("Reproducir", style = MaterialTheme.typography.labelLarge, color = Color.Transparent)
+                    Text(if (resumable) "Continuar" else "Reproducir", style = MaterialTheme.typography.labelLarge)
+                }
             }
             Spacer(Modifier.width(10.dp))
             val info = listOfNotNull(f.quality, f.file.size?.let { formatBytes(it) }, if (p?.isWatched == true) "Visto" else null)

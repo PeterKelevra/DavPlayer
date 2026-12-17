@@ -157,7 +157,7 @@ export function Sheet({
     return () => removeEventListener('keydown', onKey)
   }, [onClose])
   return (
-    <div className="fixed inset-0 z-[60] flex items-end justify-center" role="dialog" aria-modal aria-label={title}>
+    <div className="to-screen-bottom fixed inset-0 z-[60] flex items-end justify-center" role="dialog" aria-modal aria-label={title}>
       <div className="absolute inset-0 bg-black/60" onClick={onClose} />
       <div
         className={cn(
@@ -280,7 +280,7 @@ export function toast(text: string, tone: Toast['tone'] = 'info') {
 export function Toasts() {
   const list = useToasts((s) => s.list)
   return (
-    <div className="pointer-events-none fixed inset-x-0 bottom-24 z-[80] flex flex-col items-center gap-2 px-4">
+    <div className="toast-bottom pointer-events-none fixed inset-x-0 z-[80] flex flex-col items-center gap-2 px-4">
       {list.map((t) => (
         <div
           key={t.id}

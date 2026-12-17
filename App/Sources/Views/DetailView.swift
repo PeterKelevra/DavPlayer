@@ -268,7 +268,11 @@ struct FileActionsRow: View {
         Button {
             library.nowPlaying = PlaybackRequest(item: item, file: file)
         } label: {
-            Label(playLabel, systemImage: "play.fill")
+            // «Continuar» y «Reproducir» con el mismo ancho: se reserva el de la palabra más larga
+            ZStack(alignment: .leading) {
+                Label("Reproducir", systemImage: "play.fill").hidden()
+                Label(playLabel, systemImage: "play.fill")
+            }
                 .font(compact ? .subheadline.bold() : .headline)
                 .lineLimit(1)
                 .fixedSize(horizontal: compact, vertical: false)

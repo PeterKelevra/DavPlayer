@@ -78,6 +78,7 @@ struct ServerEditView: View {
     @State private var testResult: String?
     @State private var testing = false
     @State private var browsing = false
+    @State private var showPassword = false
 
     var body: some View {
         NavigationStack {
@@ -88,7 +89,23 @@ struct ServerEditView: View {
                         .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
                     TextField("Usuario", text: $server.username)
                         .textInputAutocapitalization(.never).autocorrectionDisabled()
-                    SecureField(isNew ? "Contraseña WebDAV" : "Contraseña (vacío = no cambiar)", text: $password)
+                    // Con el ojo se puede ver lo escrito (la contraseña de Real-Debrid es larga)
+                    HStack {
+                        let placeholder = isNew ? "Contraseña WebDAV" : "Contraseña (vacío = no cambiar)"
+                        Group {
+                            if showPassword {
+                                TextField(placeholder, text: $password)
+                                    .textInputAutocapitalization(.never).autocorrectionDisabled()
+                            } else {
+                                SecureField(placeholder, text: $password)
+                            }
+                        }
+                        Button { showPassword.toggle() } label: {
+                            Image(systemName: showPassword ? "eye.slash" : "eye").foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.borderless)
+                        .accessibilityLabel(showPassword ? "Ocultar contraseña" : "Mostrar contraseña")
+                    }
                 } footer: {
                     Text("Real-Debrid: la contraseña WebDAV se genera en real-debrid.com/account (no es la de tu cuenta).")
                 }

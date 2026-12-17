@@ -563,7 +563,7 @@ export default function Player({
   const controlsVisible = showControls || !ready || !!error || !playing
 
   return (
-    <div ref={rootRef} className="fixed inset-0 z-50 touch-manipulation overflow-hidden bg-black text-white select-none">
+    <div ref={rootRef} className="to-screen-bottom fixed inset-0 z-50 touch-manipulation overflow-hidden bg-black text-white select-none">
       <div ref={containerRef} className="absolute inset-0" />
       <div className="absolute inset-0 z-[1]" onPointerUp={onSurfaceTap} />
 

@@ -1,7 +1,7 @@
 // Ajustes: servidores WebDAV, proxy, catálogo y versión.
 // Equivalente a App/Sources/Views/SettingsView.swift (+ FolderPickerView.swift).
 import { useEffect, useMemo, useState } from 'react'
-import { ChevronLeft, ChevronRight, Circle, CircleCheck, Folder, FolderPlus, Plus, RefreshCw, Share, TriangleAlert, X } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Circle, CircleCheck, Eye, EyeOff, Folder, FolderPlus, Plus, RefreshCw, Share, TriangleAlert, X } from 'lucide-react'
 import { isVideo, type DAVItem, type ServerConfig } from '../core/models'
 import { relativeTime } from '../core/misc'
 import { WebDAVClient, normalizePath } from '../core/webdav'
@@ -127,6 +127,7 @@ function ServerEditor({ server: initial, isNew, onClose }: { server: ServerConfi
   const [urlText, setUrlText] = useState(initial.baseURL)
   const [username, setUsername] = useState(initial.username)
   const [password, setPassword] = useState('')
+  const [showPassword, setShowPassword] = useState(false)
   const [paths, setPaths] = useState(initial.rootPaths.filter((p) => p !== '/' || initial.rootPaths.length > 1))
   const [testResult, setTestResult] = useState<string | null>(null)
   const [testing, setTesting] = useState(false)
@@ -204,14 +205,28 @@ function ServerEditor({ server: initial, isNew, onClose }: { server: ServerConfi
             autoCorrect="off"
             autoComplete="username"
           />
-          <input
-            className={field}
-            type="password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            placeholder={isNew ? 'Contraseña WebDAV' : 'Contraseña (vacío = no cambiar)'}
-            autoComplete="current-password"
-          />
+          {/* Con el ojo se puede ver lo escrito (la contraseña de Real-Debrid es larga) */}
+          <div className="flex items-center pr-2">
+            <input
+              className={field}
+              type={showPassword ? 'text' : 'password'}
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder={isNew ? 'Contraseña WebDAV' : 'Contraseña (vacío = no cambiar)'}
+              autoComplete="current-password"
+              autoCapitalize="off"
+              autoCorrect="off"
+              spellCheck={false}
+            />
+            <button
+              type="button"
+              onClick={() => setShowPassword((v) => !v)}
+              aria-label={showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
+              className="shrink-0 p-2 text-zinc-400 active:text-zinc-200"
+            >
+              {showPassword ? <EyeOff className="size-5" /> : <Eye className="size-5" />}
+            </button>
+          </div>
         </Section>
 
         <Section
