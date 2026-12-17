@@ -19,6 +19,15 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "0.3.3",
+          "buildVersion": "10",
+          "date": "2026-12-17",
+          "localizedDescription": "Botón para quitar títulos de Continuar viendo",
+          "downloadURL": "https://github.com/PeterKelevra/DavPlayer/releases/download/v0.3.3/DavPlayer-0.3.3.ipa",
+          "size": 50897760,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "0.3.2",
           "buildVersion": "9",
           "date": "2026-12-17",
