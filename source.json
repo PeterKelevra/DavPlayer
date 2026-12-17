@@ -19,6 +19,15 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "0.3.2",
+          "buildVersion": "9",
+          "date": "2026-12-17",
+          "localizedDescription": "Android: los episodios se ven como en iOS (título y sinopsis arriba y las opciones de cada versión debajo) y las temporadas se eligen con un desplegable. Web: botones de volver y opciones fijos arriba en la ficha.",
+          "downloadURL": "https://github.com/PeterKelevra/DavPlayer/releases/download/v0.3.2/DavPlayer-0.3.2.ipa",
+          "size": 50894068,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "0.3.1",
           "buildVersion": "8",
           "date": "2026-12-17",
