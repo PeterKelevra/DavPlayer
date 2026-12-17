@@ -1,10 +1,11 @@
 /// <reference lib="webworker" />
 /**
- * Descarga un fichero a OPFS (almacenamiento privado del navegador) por trozos con Range.
+ * Descarga un fichero a OPFS (almacenamiento privado del navegador) con una sola petición de rango.
  * Se escribe con createSyncAccessHandle, que solo funciona dentro de un worker.
  *
  * Reanudación: lo ya escrito en disco es correcto (se escribe en orden), así que al reanudar
- * se sigue desde el tamaño actual del fichero. Pausar aborta la petición en curso.
+ * se pide desde el tamaño actual del fichero hasta el final, sin repetir nada de lo ya descargado.
+ * Pausar aborta la petición en curso.
  */
 
 export interface StartMessage {
@@ -29,10 +30,10 @@ export type WorkerOut =
   | { type: 'paused'; received: number }
   | { type: 'error'; message: string; received: number }
 
-/** Trozos de 32 MB: menos peticiones al proxy, y un corte solo obliga a repetir desde donde se quedó. */
-const CHUNK = 32 * 1024 * 1024
-/** Reintentos de un trozo ante errores de red (se reanuda desde el último byte escrito). */
+/** Reintentos ante cortes de red: cada uno pide solo lo que falta desde el último byte escrito. */
 const RETRIES = 3
+/** Cada cuántos bytes se asegura en disco lo descargado, por si la app se cierra a mitad. */
+const FLUSH_EVERY = 32 * 1024 * 1024
 
 const controller = new AbortController()
 let paused = false
@@ -49,35 +50,43 @@ async function run({ name, url, headers, size, resume }: StartMessage) {
   let pos = 0
   let lastPost = 0
   try {
-    if (resume) pos = ah.getSize()
+    if (resume && (!size || ah.getSize() <= size)) pos = ah.getSize()
     else ah.truncate(0)
     let total = size
     let failures = 0
     while (total === 0 || pos < total) {
-      const end = total ? Math.min(pos + CHUNK, total) - 1 : pos + CHUNK - 1
       try {
+        // Una sola petición desde donde se quedó hasta el final, como las apps nativas
         const res = await fetch(url, {
-          headers: { ...headers, Range: `bytes=${pos}-${end}` },
+          headers: { ...headers, Range: `bytes=${pos}-` },
           signal: controller.signal,
         })
         if (res.status === 401 || res.status === 403) {
           throw new FatalError(`El servidor ha rechazado el usuario o la contraseña (HTTP ${res.status}). Revísalos en Ajustes.`)
         }
-        // 206 = trozo correcto. Un 200 solo vale si se empieza desde 0 (el servidor manda el fichero entero)
+        // 416 = ya no queda nada por pedir (lo que hay en disco es el fichero entero)
+        if (res.status === 416 && pos > 0) {
+          if (!total) total = pos
+          break
+        }
+        // 206 = rango correcto. Un 200 solo vale si se empieza desde 0 (el servidor manda el fichero entero)
         if (res.status !== 206 && !(res.status === 200 && pos === 0)) {
           throw new FatalError(`Error del servidor (HTTP ${res.status})`)
         }
         if (res.status === 206) {
-          const m = /\/(\d+)\s*$/.exec(res.headers.get('Content-Range') ?? '')
-          if (m && !total) total = Number(m[1])
+          const m = /bytes\s+(\d+)-\d+\/(\d+|\*)/.exec(res.headers.get('Content-Range') ?? '')
+          if (m && Number(m[1]) !== pos) throw new FatalError('El servidor devolvió un rango distinto del pedido')
+          if (m && m[2] !== '*' && !total) total = Number(m[2])
         } else if (!total) {
           total = Number(res.headers.get('Content-Length') ?? 0)
         }
         if (!res.body) throw new Error('Respuesta vacía')
         const reader = res.body.getReader()
+        let flushed = pos
         for (;;) {
           const { done, value } = await reader.read()
           if (done) break
+          if (total && pos + value.byteLength > total) throw new FatalError('El servidor envió más datos de los pedidos')
           // write() puede escribir menos bytes de los pedidos: se repite hasta completar
           let written = 0
           while (written < value.byteLength) {
@@ -87,18 +96,25 @@ async function run({ name, url, headers, size, resume }: StartMessage) {
           }
           pos += value.byteLength
           failures = 0
+          if (pos - flushed >= FLUSH_EVERY) {
+            ah.flush()
+            flushed = pos
+          }
           if (Date.now() - lastPost > 250) {
             lastPost = Date.now()
             post({ type: 'progress', received: pos, size: total })
           }
         }
-        if (res.status === 200) {
+        // Sin tamaño conocido, el final de la respuesta es el final del fichero
+        if (!total) {
           total = pos
           break
         }
+        if (pos < total) throw new Error('La descarga se cortó antes de terminar')
       } catch (e) {
         if (paused) throw e
         if (e instanceof FatalError || ++failures > RETRIES) throw e
+        ah.flush()
         await new Promise((r) => setTimeout(r, 1500 * failures))
       }
     }

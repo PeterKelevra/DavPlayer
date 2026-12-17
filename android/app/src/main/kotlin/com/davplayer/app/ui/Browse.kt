@@ -1,5 +1,8 @@
 package com.davplayer.app.ui
 
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -301,11 +304,7 @@ fun DownloadsScreen(nav: NavController) {
     var confirm by remember { mutableStateOf<Downloads.Record?>(null) }
     Column(Modifier.fillMaxSize()) {
         ScreenHeader("Descargas")
-        Text(
-            "Ocupado: ${formatBytes(Downloads.usedBytes)} · Libre: ${formatBytes(Downloads.freeBytes)}",
-            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 16.dp),
-        )
+        StorageMeter(Downloads.usedBytes, Downloads.freeBytes)
         if (records.isEmpty()) {
             EmptyState(Icons.Rounded.Download, "Sin descargas", "Descarga películas o episodios desde su ficha para verlos sin conexión.", Modifier.padding(top = 64.dp))
         }
@@ -321,6 +320,44 @@ fun DownloadsScreen(nav: NavController) {
             confirmButton = { TextButton(onClick = { Downloads.delete(r); confirm = null }) { Text("Borrar") } },
             dismissButton = { TextButton(onClick = { confirm = null }) { Text("No") } },
         )
+    }
+}
+
+/** Espacio ocupado por las descargas y disponible en el teléfono, con una barra de proporción. */
+@Composable
+private fun StorageMeter(used: Long, free: Long) {
+    val total = used + free
+    val fraction = if (total > 0) (used.toFloat() / total).coerceIn(0f, 1f) else 0f
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+        Row(Modifier.fillMaxWidth()) {
+            Text(
+                buildAnnotatedString {
+                    withStyle(SpanStyle(color = muted)) { append("Ocupado ") }
+                    withStyle(SpanStyle(fontWeight = FontWeight.Medium)) { append(formatBytes(used)) }
+                },
+                style = MaterialTheme.typography.bodySmall,
+            )
+            Spacer(Modifier.weight(1f))
+            Text(
+                buildAnnotatedString {
+                    withStyle(SpanStyle(color = muted)) { append("Disponible ") }
+                    withStyle(SpanStyle(fontWeight = FontWeight.Medium)) { append(formatBytes(free)) }
+                },
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+        Spacer(Modifier.height(6.dp))
+        Box(
+            Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp))
+                .background(MaterialTheme.colorScheme.surfaceVariant)
+        ) {
+            // Mínimo visible si hay algo descargado
+            if (used > 0) Box(
+                Modifier.fillMaxHeight().fillMaxWidth(fraction).widthIn(min = 4.dp)
+                    .clip(RoundedCornerShape(3.dp)).background(MaterialTheme.colorScheme.primary)
+            )
+        }
     }
 }
 

@@ -6,16 +6,15 @@ struct DownloadsView: View {
 
     var body: some View {
         List {
+            StorageMeter(used: downloads.usedBytes, free: freeSpace)
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 4))
+                .listRowSeparator(.hidden)
             if downloads.records.isEmpty {
                 ContentUnavailableView("Sin descargas", systemImage: "arrow.down.circle",
                                        description: Text("Pulsa el icono de descarga en una película o episodio para verlo sin conexión."))
+                    .listRowBackground(Color.clear)
             } else {
-                Section {
-                    LabeledContent("Espacio usado", value: ByteCountFormatter.string(fromByteCount: downloads.usedBytes, countStyle: .file))
-                    if let free = freeSpace {
-                        LabeledContent("Espacio libre", value: ByteCountFormatter.string(fromByteCount: free, countStyle: .file))
-                    }
-                }
                 Section {
                     ForEach(downloads.sortedRecords) { record in
                         row(record)
@@ -84,5 +83,48 @@ struct DownloadsView: View {
         let values = try? URL(fileURLWithPath: NSHomeDirectory())
             .resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
         return values?.volumeAvailableCapacityForImportantUsage
+    }
+}
+
+/// Espacio ocupado por las descargas y disponible en el iPhone, con una barra de proporción.
+private struct StorageMeter: View {
+    let used: Int64
+    let free: Int64?
+
+    private func format(_ bytes: Int64) -> String {
+        let formatter = ByteCountFormatter()
+        formatter.countStyle = .file
+        formatter.allowsNonnumericFormatting = false   // «0 KB» en vez de «Zero KB»
+        return formatter.string(fromByteCount: bytes)
+    }
+
+    private var fraction: Double {
+        let total = Double(used + (free ?? 0))
+        return total > 0 ? min(1, Double(used) / total) : 0
+    }
+
+    var body: some View {
+        VStack(spacing: 6) {
+            HStack(alignment: .firstTextBaseline) {
+                (Text("Ocupado ").foregroundStyle(.secondary) + Text(format(used)).fontWeight(.medium))
+                Spacer()
+                if let free {
+                    (Text("Disponible ").foregroundStyle(.secondary) + Text(format(free)).fontWeight(.medium))
+                }
+            }
+            .font(.caption)
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Color.secondary.opacity(0.25))
+                    // Mínimo visible si hay algo descargado
+                    Capsule().fill(Color.accentColor)
+                        .frame(width: used > 0 ? max(geo.size.width * fraction, 4) : 0)
+                }
+            }
+            .frame(height: 6)
+        }
+        .padding(.vertical, 4)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Ocupado \(format(used))" + (free.map { ", disponible \(format($0))" } ?? ""))
     }
 }

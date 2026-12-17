@@ -5,7 +5,7 @@ import { formatBytes } from '../core/misc'
 import { downloadFraction, freeBytes, offlineSupported, pause, remove, resume, usedBytes, useDownloads, type DownloadRecord } from '../offline/downloads'
 import { useLibrary } from '../store/library'
 import { usePlay } from '../player/usePlay'
-import { Empty, Img, LabeledValue, ProgressBar, ScreenHeader, Section, cn } from '../components/ui'
+import { Empty, Img, ProgressBar, ScreenHeader, Section, cn } from '../components/ui'
 
 export default function DownloadsPage() {
   const records = useDownloads((s) => s.records)
@@ -25,6 +25,7 @@ export default function DownloadsPage() {
   return (
     <>
       <ScreenHeader title="Descargas" />
+      {offlineSupported() ? <StorageMeter used={used} free={free} /> : null}
       {!offlineSupported() ? (
         <Empty icon={<TriangleAlert />} title="No disponible">
           Este navegador no permite guardar vídeos para verlos sin conexión.
@@ -36,10 +37,6 @@ export default function DownloadsPage() {
       ) : (
         <div className="py-2">
           <Section footer="Las descargas avanzan con la app abierta: si la cierras o pasa a segundo plano se pausan y continúan al volver.">
-            <LabeledValue label="Espacio usado" value={formatBytes(used)} />
-            {free !== undefined ? <LabeledValue label="Espacio libre" value={formatBytes(free)} /> : null}
-          </Section>
-          <Section>
             {sorted.map((r) => (
               <DownloadRow key={r.id} record={r} />
             ))}
@@ -47,6 +44,37 @@ export default function DownloadsPage() {
         </div>
       )}
     </>
+  )
+}
+
+/** Espacio ocupado por las descargas y disponible, con una barra de proporción. */
+function StorageMeter({ used, free }: { used: number; free?: number }) {
+  const total = used + (free ?? 0)
+  const fraction = total > 0 ? Math.min(1, used / total) : 0
+  return (
+    <div className="px-4 pb-2 pt-1">
+      <div className="flex items-baseline justify-between text-xs text-zinc-500">
+        <span>
+          Ocupado <span className="font-medium text-zinc-200">{formatBytes(used)}</span>
+        </span>
+        {free !== undefined ? (
+          <span>
+            Disponible <span className="font-medium text-zinc-200">{formatBytes(free)}</span>
+          </span>
+        ) : null}
+      </div>
+      <div
+        className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-zinc-800"
+        role="meter"
+        aria-label="Espacio ocupado por las descargas"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={Math.round(fraction * 100)}
+      >
+        {/* Mínimo visible si hay algo descargado */}
+        <div className="h-full rounded-full bg-accent" style={{ width: used > 0 ? `max(${fraction * 100}%, 4px)` : 0 }} />
+      </div>
+    </div>
   )
 }
 
