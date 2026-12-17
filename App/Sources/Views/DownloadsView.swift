@@ -46,7 +46,9 @@ struct DownloadsView: View {
                     Text("\(ByteCountFormatter.string(fromByteCount: record.bytesWritten, countStyle: .file)) de \(ByteCountFormatter.string(fromByteCount: record.totalBytes, countStyle: .file))")
                         .font(.caption2).foregroundStyle(.secondary)
                 case .paused:
-                    Text("En pausa · \(Int(record.fraction * 100))%").font(.caption).foregroundStyle(.orange)
+                    ProgressView(value: record.fraction).tint(.orange)
+                    Text(record.errorMessage ?? "En pausa · \(ByteCountFormatter.string(fromByteCount: record.bytesWritten, countStyle: .file)) de \(ByteCountFormatter.string(fromByteCount: record.totalBytes, countStyle: .file))")
+                        .font(.caption2).foregroundStyle(.orange).lineLimit(2)
                 case .failed:
                     Text(record.errorMessage ?? "Error").font(.caption).foregroundStyle(.red).lineLimit(2)
                 }
@@ -68,8 +70,13 @@ struct DownloadsView: View {
             } label: { Image(systemName: "play.circle.fill").font(.title) }
         case .downloading, .queued:
             Button { downloads.pause(record) } label: { Image(systemName: "pause.circle").font(.title) }
-        case .paused, .failed:
+                .buttonStyle(.borderless).accessibilityLabel("Pausar")
+        case .paused:
+            Button { downloads.resume(record) } label: { Image(systemName: "play.circle").font(.title).foregroundStyle(.orange) }
+                .buttonStyle(.borderless).accessibilityLabel("Reanudar")
+        case .failed:
             Button { downloads.resume(record) } label: { Image(systemName: "arrow.clockwise.circle").font(.title) }
+                .buttonStyle(.borderless).accessibilityLabel("Reintentar")
         }
     }
 

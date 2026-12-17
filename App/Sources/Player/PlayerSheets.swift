@@ -48,6 +48,7 @@ struct TracksSheet: View {
                     }
                 }
                 if kind == .subtitles {
+                    SubtitleSizeSection(model: model)
                     SubtitleDelaySection(model: model)
                 }
                 Section(kind == .audio ? "Pistas de audio" : "Pistas de subtítulos") {
@@ -78,8 +79,8 @@ struct TracksSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { Button("Cerrar") { dismiss() } }
             .sheet(isPresented: $showSearch) {
-                SubtitleSearchView(request: model.request) { url in
-                    model.addSubtitle(url, select: true)
+                SubtitleSearchView(request: model.request) { sub in
+                    model.addSubtitle(sub, select: true)
                 }
             }
         }
@@ -96,7 +97,6 @@ struct TracksSheet: View {
 struct PlayerOptionsSheet: View {
     @Environment(\.dismiss) private var dismiss
     let model: PlayerModel
-    let viewSize: CGSize
 
     private let rates: [Float] = [0.75, 1, 1.25, 1.5, 2]
 
@@ -112,11 +112,15 @@ struct PlayerOptionsSheet: View {
                     .pickerStyle(.segmented)
                     .padding(.vertical, 6)
                 }
-                Section("Imagen") {
-                    Toggle(isOn: Binding(get: { model.fillScreen }, set: { _ in model.toggleFill(viewSize: viewSize) })) {
+                Section {
+                    Toggle(isOn: Binding(get: { model.fillScreen }, set: { model.setFill($0) })) {
                         Label("Rellenar pantalla (recorta bordes)", systemImage: "arrow.up.left.and.arrow.down.right")
                     }
                     .padding(.vertical, 6)
+                } header: {
+                    Text("Imagen")
+                } footer: {
+                    Text("Amplía el vídeo hasta ocupar toda la pantalla, sin barras negras, recortando lo que sobresale por los lados o por arriba y abajo. Se recuerda para los siguientes vídeos.")
                 }
             }
             .navigationTitle("Opciones")
@@ -124,6 +128,37 @@ struct PlayerOptionsSheet: View {
             .toolbar { Button("Cerrar") { dismiss() } }
         }
         .presentationDetents([.medium])
+    }
+}
+
+/// Tamaño de letra de los subtítulos: cinco «A» de menor a mayor.
+private struct SubtitleSizeSection: View {
+    let model: PlayerModel
+
+    var body: some View {
+        Section {
+            HStack(spacing: 8) {
+                ForEach(SubtitleSize.allCases) { size in
+                    let selected = model.subtitleSize == size
+                    Button { model.setSubtitleSize(size) } label: {
+                        Text("A")
+                            .font(.system(size: CGFloat(13 + size.rawValue * 5), weight: .semibold))
+                            .frame(maxWidth: .infinity, minHeight: 48)
+                            .background(selected ? Color.accentColor : Color.secondary.opacity(0.18),
+                                        in: RoundedRectangle(cornerRadius: 10))
+                            .foregroundStyle(selected ? .white : .primary)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(size.name)
+                    .accessibilityAddTraits(selected ? .isSelected : [])
+                }
+            }
+            .padding(.vertical, 6)
+        } header: {
+            Text("Tamaño · \(model.subtitleSize.name)")
+        } footer: {
+            Text("Se recuerda para todos los vídeos. Los subtítulos con estilo propio (ASS) mantienen su tamaño.")
+        }
     }
 }
 

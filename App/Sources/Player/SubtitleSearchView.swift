@@ -5,8 +5,8 @@ import DavCore
 struct SubtitleSearchView: View {
     @Environment(\.dismiss) private var dismiss
     let request: PlaybackRequest
-    /// Se llama con el .srt local listo para cargar en el reproductor.
-    let onPick: (URL) -> Void
+    /// Se llama con el subtítulo guardado (.srt local) listo para cargar en el reproductor.
+    let onPick: (SubtitleStore.Saved) -> Void
 
     @State private var store = SubtitleStore.shared
     @State private var results: [SubtitleResult] = []
@@ -24,7 +24,7 @@ struct SubtitleSearchView: View {
                         ForEach(saved) { sub in
                             Button {
                                 store.select(sub.id, for: request.file.id)
-                                onPick(store.localURL(sub))
+                                onPick(sub)
                                 dismiss()
                             } label: {
                                 row(name: sub.name, language: sub.language,
@@ -105,7 +105,7 @@ struct SubtitleSearchView: View {
         defer { downloadingID = nil }
         do {
             let sub = try await store.download(result, for: request.file.id)
-            onPick(store.localURL(sub))
+            onPick(sub)
             dismiss()
         } catch {
             self.error = "No se pudo descargar el subtítulo: \(error.localizedDescription)"

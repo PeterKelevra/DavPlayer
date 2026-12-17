@@ -1,11 +1,9 @@
 package com.davplayer.app.data
 
 import android.Manifest
-import android.app.DownloadManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
-import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -49,14 +47,5 @@ object DownloadNotifier {
             .setAutoCancel(true)
             .build()
         NotificationManagerCompat.from(context).notify(record.id.hashCode(), notification)
-    }
-}
-
-/** El gestor de descargas del sistema avisa al terminar (bien o mal), aunque la app esté cerrada. */
-class DownloadCompleteReceiver : BroadcastReceiver() {
-    override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action != DownloadManager.ACTION_DOWNLOAD_COMPLETE) return
-        val id = intent.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1)
-        if (id >= 0) Downloads.refreshSystemDownload(id)
     }
 }

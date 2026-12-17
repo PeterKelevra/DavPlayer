@@ -1,28 +1,50 @@
 import SwiftUI
 import UIKit
 
-/// Vista UIKit donde VLCKit pinta el vídeo.
+/// Vista UIKit donde VLCKit pinta el vídeo (dentro de un contenedor que avisa al cambiar de tamaño,
+/// p. ej. al girar, para recalcular «Rellenar pantalla»).
 struct VLCVideoSurface: UIViewRepresentable {
     let model: PlayerModel
 
-    func makeUIView(context: Context) -> UIView {
-        let view = UIView()
-        view.backgroundColor = .black
-        view.clipsToBounds = true
-        view.isUserInteractionEnabled = false   // los toques los gestiona SwiftUI
+    final class Container: UIView {
+        let video = UIView()
+        var onLayout: (() -> Void)?
+
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            backgroundColor = .black
+            clipsToBounds = true
+            isUserInteractionEnabled = false   // los toques los gestiona SwiftUI
+            video.backgroundColor = .black
+            video.isUserInteractionEnabled = false
+            addSubview(video)
+        }
+
+        required init?(coder: NSCoder) { fatalError() }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            video.frame = bounds
+            onLayout?()
+        }
+    }
+
+    func makeUIView(context: Context) -> Container {
+        let view = Container()
         // VLC da a su vista el tamaño del vídeo (p. ej. 1920 px): que no imponga su tamaño al layout.
         for axis in [NSLayoutConstraint.Axis.horizontal, .vertical] {
             view.setContentHuggingPriority(.defaultLow, for: axis)
             view.setContentCompressionResistancePriority(.defaultLow, for: axis)
         }
-        model.attach(to: view)
+        view.onLayout = { [weak model] in model?.applyFill(animated: false) }
+        model.attach(to: view.video)
         return view
     }
 
-    func updateUIView(_ uiView: UIView, context: Context) {}
+    func updateUIView(_ uiView: Container, context: Context) {}
 
     /// Siempre exactamente el espacio disponible, sea cual sea la resolución del vídeo.
-    func sizeThatFits(_ proposal: ProposedViewSize, uiView: UIView, context: Context) -> CGSize? {
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: Container, context: Context) -> CGSize? {
         proposal.replacingUnspecifiedDimensions()
     }
 }
@@ -85,15 +107,15 @@ struct PlayerContent: View {
             }
         }
         .sheet(isPresented: $showSubtitleSearch) {
-            SubtitleSearchView(request: model.request) { url in
-                model.addSubtitle(url, select: true)
+            SubtitleSearchView(request: model.request) { sub in
+                model.addSubtitle(sub, select: true)
             }
         }
         .sheet(item: $sheet, onDismiss: scheduleHide) { which in
             switch which {
             case .audio: TracksSheet(model: model, kind: .audio)
             case .subtitles: TracksSheet(model: model, kind: .subtitles)
-            case .options: PlayerOptionsSheet(model: model, viewSize: UIScreen.main.bounds.size)
+            case .options: PlayerOptionsSheet(model: model)
             }
         }
         .statusBarHidden(!showControls)
@@ -104,8 +126,29 @@ struct PlayerContent: View {
             if let i = debugArgs.firstIndex(of: "-debugSubDelay"), i + 1 < debugArgs.count, let v = Double(debugArgs[i + 1]) {
                 Task { try? await Task.sleep(for: .seconds(1)); model.setSubtitleDelay(v) }
             }
+            // `-debugAutoSub`: descarga y activa el primer subtítulo encontrado.
+            if debugArgs.contains("-debugAutoSub") {
+                Task {
+                    try? await Task.sleep(for: .seconds(3))
+                    if let first = try? await SubtitleStore.shared.search(for: model.request).first,
+                       let sub = try? await SubtitleStore.shared.download(first, for: model.request.file.id) {
+                        model.addSubtitle(sub, select: true)
+                    }
+                }
+            }
+            // `-debugSelectAudio <n>`: elige la pista de audio n (por orden) como si se tocara.
+            if let i = debugArgs.firstIndex(of: "-debugSelectAudio"), i + 1 < debugArgs.count, let n = Int(debugArgs[i + 1]) {
+                Task {
+                    try? await Task.sleep(for: .seconds(4))
+                    let real = model.audioTracks.filter { $0.id >= 0 }
+                    if n < real.count { model.selectAudio(real[n].id) }
+                }
+            }
             if ProcessInfo.processInfo.arguments.contains("-debugSubtitles") {
-                Task { try? await Task.sleep(for: .seconds(2)); open(.subtitles) }
+                Task { try? await Task.sleep(for: .seconds(8)); open(.subtitles) }
+            }
+            if debugArgs.contains("-debugAudioSheet") {
+                Task { try? await Task.sleep(for: .seconds(8)); open(.audio) }
             }
             #endif
             scheduleHide()

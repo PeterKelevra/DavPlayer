@@ -40,6 +40,15 @@ struct RootView: View {
                     moviesPath.append(item)
                     if value("debugDownload") == "YES", let file = item.files.first {
                         DownloadManager.shared.download(file, of: item)
+                        // `-debugPauseResume <s>`: pausa a los <s> segundos y reanuda 5 s después.
+                        if let secs = value("debugPauseResume").flatMap(Int.init) {
+                            try? await Task.sleep(for: .seconds(secs))
+                            if let r = DownloadManager.shared.record(for: file.file) { DownloadManager.shared.pause(r) }
+                            try? await Task.sleep(for: .seconds(5))
+                            let r = DownloadManager.shared.record(for: file.file)
+                            downloadLog.notice("debug pausa: estado=\(r?.state.rawValue ?? "-", privacy: .public) bytes=\(r?.bytesWritten ?? 0, privacy: .public) resumeData=\(r?.resumeData?.count ?? -1, privacy: .public) part=\(DownloadManager.partSize(r?.relativePath ?? ""), privacy: .public)")
+                            if let r { DownloadManager.shared.resume(r) }
+                        }
                     }
                     if value("debugPlay") == "YES", let file = item.files.first {
                         try? await Task.sleep(for: .milliseconds(600))

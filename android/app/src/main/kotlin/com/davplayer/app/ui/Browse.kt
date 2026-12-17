@@ -343,6 +343,11 @@ private fun DownloadRow(r: Downloads.Record, nav: NavController, onDelete: () ->
                 when (r.state) {
                     Downloads.State.COMPLETED -> Text("Descargada · ${formatBytes(r.totalBytes)}", color = Downloaded)
                     Downloads.State.FAILED -> Text(r.errorMessage ?: "Error", color = MaterialTheme.colorScheme.error)
+                    Downloads.State.PAUSED -> {
+                        LinearProgressIndicator(progress = { r.fraction.toFloat() }, color = Partial,
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp))
+                        Text(r.errorMessage ?: "En pausa · ${formatBytes(r.bytesWritten)} de ${formatBytes(r.totalBytes)}", color = Partial)
+                    }
                     else -> {
                         LinearProgressIndicator(progress = { r.fraction.toFloat() }, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp))
                         Text(r.errorMessage ?: "${formatBytes(r.bytesWritten)} de ${formatBytes(r.totalBytes)}")
@@ -352,7 +357,13 @@ private fun DownloadRow(r: Downloads.Record, nav: NavController, onDelete: () ->
         },
         trailingContent = {
             Row {
-                if (r.state == Downloads.State.FAILED) IconButton(onClick = { Downloads.retry(r) }) { Icon(Icons.Rounded.Refresh, "Reintentar") }
+                when (r.state) {
+                    Downloads.State.FAILED -> IconButton(onClick = { Downloads.retry(r) }) { Icon(Icons.Rounded.Refresh, "Reintentar") }
+                    Downloads.State.PAUSED -> IconButton(onClick = { Downloads.resume(r) }) { Icon(Icons.Rounded.PlayArrow, "Reanudar", tint = Partial) }
+                    Downloads.State.DOWNLOADING, Downloads.State.QUEUED ->
+                        IconButton(onClick = { Downloads.pause(r) }) { Icon(Icons.Rounded.Pause, "Pausar") }
+                    Downloads.State.COMPLETED -> {}
+                }
                 IconButton(onClick = onDelete) {
                     Icon(if (r.state == Downloads.State.COMPLETED) Icons.Rounded.Delete else Icons.Rounded.Close, "Borrar")
                 }

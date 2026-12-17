@@ -346,11 +346,21 @@ struct DownloadButton: View {
                         Image(systemName: "pause.fill").font(.system(size: 9))
                     }
                 }
-            case .paused, .failed:
+                .accessibilityLabel("Pausar descarga")
+            case .paused:
+                // Anillo naranja con lo que lleva; al pulsar sigue donde iba
                 Button { if let record { downloads.resume(record) } } label: {
-                    Image(systemName: record?.state == .failed ? "exclamationmark.arrow.circlepath" : "arrow.down.circle.dotted")
-                        .foregroundStyle(.orange)
+                    ZStack {
+                        ProgressView(value: record?.fraction ?? 0).progressViewStyle(.circular).tint(.orange)
+                        Image(systemName: "arrow.down").font(.system(size: 10, weight: .bold)).foregroundStyle(.orange)
+                    }
                 }
+                .accessibilityLabel("Reanudar descarga")
+            case .failed:
+                Button { if let record { downloads.resume(record) } } label: {
+                    Image(systemName: "exclamationmark.arrow.circlepath").foregroundStyle(.orange)
+                }
+                .accessibilityLabel("Reintentar descarga")
             case nil:
                 Button { downloads.download(file, of: item) } label: { Image(systemName: "arrow.down.circle") }
             }

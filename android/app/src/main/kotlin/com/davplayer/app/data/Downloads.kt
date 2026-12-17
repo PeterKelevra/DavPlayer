@@ -1,29 +1,38 @@
 package com.davplayer.app.data
 
-import android.app.DownloadManager
 import android.content.Context
-import android.net.Uri
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.davplayer.core.Http
 import com.davplayer.core.LibraryFile
 import com.davplayer.core.LibraryItem
 import com.davplayer.core.MediaFile
 import com.davplayer.core.MediaKind
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
+import okhttp3.Request
 import java.io.File
+import java.io.FileOutputStream
+import java.io.IOException
+import java.util.concurrent.TimeUnit
 
 /**
- * Descargas para ver sin conexión con el gestor de descargas del sistema: siguen aunque la app
- * se cierre, muestran el progreso en una notificación y se reanudan solas si se corta la conexión.
- * Al terminar o fallar se avisa con una notificación propia (DownloadNotifier).
- * Los ficheros van a la carpeta privada de la app (Android/data/com.davplayer.app/files/Descargas).
+ * Descargas para ver sin conexión con un descargador propio (OkHttp + peticiones Range):
+ * se pueden pausar y reanudar desde donde iban, y si se corta la conexión se reintentan solas.
+ * Mientras hay descargas activas, DownloadService (servicio en primer plano) mantiene viva la app
+ * y muestra el progreso en una notificación. Al terminar o fallar avisa DownloadNotifier.
+ * Los ficheros van a la carpeta privada de la app (Android/data/com.davplayer.app/files/Descargas);
+ * mientras se descargan se llaman «<nombre>.part».
  */
 object Downloads {
     @Serializable
@@ -41,29 +50,40 @@ object Downloads {
         val bytesWritten: Long = 0,
         val totalBytes: Long = 0,
         val errorMessage: String? = null,
+        /** Id del gestor de descargas del sistema (versiones anteriores a la 0.3.4). */
         val systemID: Long? = null,
     ) {
         val id: String get() = file.id
         val fraction: Double get() = if (totalBytes > 0) bytesWritten.toDouble() / totalBytes else 0.0
+        val isActive: Boolean get() = state == State.DOWNLOADING || state == State.QUEUED
     }
+
+    /** Descargas a la vez; el resto esperan en cola. */
+    private const val MAX_PARALLEL = 2
+    private const val MAX_RETRIES = 8
 
     var records by mutableStateOf<Map<String, Record>>(emptyMap())
         private set
 
     private lateinit var context: Context
-    private val manager by lazy { context.getSystemService(DownloadManager::class.java) }
-    private var poller: Job? = null
+    private val io = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val jobs = mutableMapOf<String, Job>()
+    private val http by lazy {
+        Http.client.newBuilder().readTimeout(30, TimeUnit.SECONDS).retryOnConnectionFailure(true).build()
+    }
 
     val directory: File
         get() = File(context.getExternalFilesDir(null) ?: context.filesDir, "Descargas").apply { mkdirs() }
 
     fun init(context: Context) {
         this.context = context.applicationContext
-        records = Storage.load<Map<String, Record>>("downloads.json") ?: emptyMap()
-        // Ficheros completados que ya no existen → fuera.
-        records = records.filterValues { it.state != State.COMPLETED || File(directory, it.relativePath).exists() }
+        records = (Storage.load<Map<String, Record>>("downloads.json") ?: emptyMap())
+            // Ficheros completados que ya no existen → fuera.
+            .filterValues { it.state != State.COMPLETED || File(directory, it.relativePath).exists() }
+            .mapValues { (_, r) -> migrateLegacy(r) }
         save()
-        ensurePolling()
+        // Las que estaban en marcha cuando se cerró la app siguen donde iban.
+        schedule()
     }
 
     // region Consultas
@@ -92,6 +112,9 @@ object Downloads {
 
     val freeBytes: Long get() = directory.usableSpace
 
+    /** Descargas en marcha o en cola (para la notificación del servicio). */
+    val active: List<Record> get() = records.values.filter { it.isActive }
+
     // endregion
 
     // region Acciones
@@ -99,140 +122,236 @@ object Downloads {
     fun download(lf: LibraryFile, item: LibraryItem) {
         val file = lf.file
         val existing = records[file.id]
-        if (existing?.state == State.COMPLETED || existing?.state == State.DOWNLOADING) return
+        if (existing != null && existing.state != State.FAILED) {
+            if (existing.state == State.PAUSED) resume(existing)
+            return
+        }
         val folder = sanitize(item.displayName + (item.displayYear?.let { " ($it)" } ?: ""))
         val subtitle = lf.episode?.let { "T%02d · E%02d".format(lf.season ?: 1, it) }
-        val record = Record(
+        put(Record(
             file = file, itemID = item.id, title = item.displayName, subtitle = subtitle,
             posterURL = item.meta?.poster, relativePath = "$folder/${sanitize(file.fileName)}",
             state = State.QUEUED, totalBytes = file.size ?: 0,
-        )
-        put(record)
-        start(record)
+        ))
+        schedule()
     }
 
-    fun retry(record: Record) {
-        start(record.copy(state = State.QUEUED, errorMessage = null, bytesWritten = 0))
+    fun pause(record: Record) {
+        val r = records[record.id] ?: return
+        if (!r.isActive) return
+        jobs.remove(r.id)?.cancel()
+        put(r.copy(state = State.PAUSED, errorMessage = null))
+        schedule()
     }
+
+    /** Reanuda una pausada o reintenta una fallida, desde lo que ya haya en disco. */
+    fun resume(record: Record) {
+        val r = records[record.id] ?: return
+        if (r.isActive || r.state == State.COMPLETED) return
+        put(r.copy(state = State.QUEUED, errorMessage = null))
+        schedule()
+    }
+
+    fun retry(record: Record) = resume(record)
 
     fun delete(record: Record) {
-        record.systemID?.let { runCatching { manager.remove(it) } }
+        jobs.remove(record.id)?.cancel()
         val f = File(directory, record.relativePath)
         f.delete()
+        partFile(record).delete()
         f.parentFile?.takeIf { it.list()?.isEmpty() == true }?.delete()
         records = records - record.id
         save()
+        schedule()
+    }
+
+    /** El sistema corta el servicio (límite de tiempo de Android 15): se pausa todo. */
+    fun pauseAll(message: String? = null) {
+        for (r in active) {
+            jobs.remove(r.id)?.cancel()
+            put(r.copy(state = State.PAUSED, errorMessage = message))
+        }
+        DownloadService.update(context)
     }
 
     // endregion
 
-    private fun start(record: Record) {
-        val client = Library.client(record.file.serverID)
-        if (client == null) {
-            put(record.copy(state = State.FAILED, errorMessage = "Servidor no encontrado")); return
+    /** Arranca las que estén en cola hasta llenar los huecos, y el servicio si hay algo activo. */
+    private fun schedule() {
+        jobs.entries.removeAll { !it.value.isActive }
+        val queued = records.values
+            .filter { it.isActive && it.id !in jobs }
+            .sortedBy { if (it.state == State.DOWNLOADING) 0 else 1 }
+        for (r in queued.take(MAX_PARALLEL - jobs.size)) {
+            jobs[r.id] = io.launch { run(r.id) }
         }
-        if (Library.isPasswordMissing(record.file.serverID)) {
-            put(record.copy(state = State.FAILED,
-                errorMessage = "Falta la contraseña del servidor «${client.config.name}». Vuelve a escribirla en Ajustes."))
-            return
+        DownloadService.update(context)
+    }
+
+    private suspend fun run(id: String) {
+        var attempt = 0
+        try {
+            while (true) {
+                try {
+                    transfer(id)
+                    return
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: HttpFailure) {
+                    fail(id, e.message)
+                    return
+                } catch (e: IOException) {
+                    // Corte de red o servidor caído: se reintenta desde lo descargado.
+                    attempt++
+                    if (attempt > MAX_RETRIES) {
+                        fail(id, "Se ha cortado la conexión. Pulsa reanudar para seguir desde donde iba.")
+                        return
+                    }
+                    update(id) { it.copy(errorMessage = "Reintentando… (${e.message ?: "sin conexión"})") }
+                    delay(minOf(30_000L, 2_000L shl (attempt - 1)))
+                }
+            }
+        } finally {
+            val me = kotlin.coroutines.coroutineContext[Job]
+            withContext(NonCancellable + Dispatchers.Main) {
+                if (jobs[id] === me) jobs.remove(id)
+                schedule()
+            }
         }
-        val dest = File(directory, record.relativePath)
-        dest.parentFile?.mkdirs()
+    }
+
+    private class HttpFailure(message: String) : Exception(message)
+
+    private suspend fun transfer(id: String) {
+        val r = records[id] ?: return
+        val client = Library.client(r.file.serverID) ?: throw HttpFailure("Servidor no encontrado")
+        if (Library.isPasswordMissing(r.file.serverID)) {
+            throw HttpFailure("Falta la contraseña del servidor «${client.config.name}». Vuelve a escribirla en Ajustes.")
+        }
+        val dest = File(directory, r.relativePath)
+        val part = partFile(r)
+        part.parentFile?.mkdirs()
+        var offset = part.length()
+        val request = Request.Builder()
+            .url(client.url(r.file.path))
+            .header("Authorization", client.authorizationHeader)
+            .header("Accept-Encoding", "identity")
+            .apply { if (offset > 0) header("Range", "bytes=$offset-") }
+            .build()
+        update(id) { it.copy(state = State.DOWNLOADING, bytesWritten = offset) }
+        val call = http.newCall(request)
+        val job = kotlin.coroutines.coroutineContext[Job]
+        val cancelHandle = job?.invokeOnCompletion { call.cancel() }
+        try {
+            call.execute().use { response ->
+                val code = response.code
+                if (code == 416 && offset > 0 && r.totalBytes > 0 && offset >= r.totalBytes) {
+                    finish(id, part, dest, offset); return
+                }
+                if (code == 401 || code == 403) {
+                    throw HttpFailure("El servidor ha rechazado el usuario o la contraseña (HTTP $code). Revísalos en Ajustes.")
+                }
+                if (code !in 200..299) {
+                    if (code >= 500) throw IOException("HTTP $code")
+                    throw HttpFailure("Error del servidor (HTTP $code)")
+                }
+                // 200 en lugar de 206: el servidor no admite reanudar → se empieza de cero.
+                val append = code == 206 && offset > 0
+                if (!append) offset = 0
+                val body = response.body ?: throw IOException("Respuesta vacía")
+                val length = body.contentLength()
+                val total = if (length > 0) offset + length else r.totalBytes
+                update(id) { it.copy(totalBytes = total, bytesWritten = offset, errorMessage = null) }
+                var lastUpdate = 0L
+                FileOutputStream(part, append).use { out ->
+                    body.byteStream().use { input ->
+                        val buffer = ByteArray(256 * 1024)
+                        while (true) {
+                            kotlin.coroutines.coroutineContext.ensureActive()
+                            val n = input.read(buffer)
+                            if (n < 0) break
+                            out.write(buffer, 0, n)
+                            offset += n
+                            val now = System.currentTimeMillis()
+                            if (now - lastUpdate > 700) {
+                                lastUpdate = now
+                                val written = offset
+                                update(id) { it.copy(bytesWritten = written, errorMessage = null) }
+                            }
+                        }
+                    }
+                }
+                if (total > 0 && offset < total) throw IOException("Descarga incompleta")
+                finish(id, part, dest, offset)
+            }
+        } catch (e: IOException) {
+            // Al pausar se cancela la llamada y OkHttp lanza IOException: es una cancelación, no un error.
+            kotlin.coroutines.coroutineContext.ensureActive()
+            throw e
+        } finally {
+            cancelHandle?.dispose()
+        }
+    }
+
+    private suspend fun finish(id: String, part: File, dest: File, size: Long) {
         dest.delete()
-        val request = DownloadManager.Request(Uri.parse(client.url(record.file.path).toString()))
-            .addRequestHeader("Authorization", client.authorizationHeader)
-            .setTitle(record.title + (record.subtitle?.let { " · $it" } ?: ""))
-            .setDescription("DavPlayer")
-            // Solo el progreso: el aviso de terminada/fallida lo da DownloadNotifier (con título y motivo)
-            .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE)
-            .setDestinationUri(Uri.fromFile(dest))
-            .setAllowedOverMetered(true)
-            .setAllowedOverRoaming(true)
-        val id = manager.enqueue(request)
-        put(record.copy(state = State.DOWNLOADING, systemID = id, errorMessage = null))
-        ensurePolling()
+        if (!part.renameTo(dest)) throw HttpFailure("No se pudo guardar el fichero")
+        // Aunque se haya pausado en el último instante: el fichero ya está entero.
+        withContext(NonCancellable + Dispatchers.Main) {
+            val r = records[id] ?: return@withContext
+            val done = r.copy(state = State.COMPLETED, bytesWritten = size, totalBytes = maxOf(size, r.totalBytes), errorMessage = null)
+            put(done)
+            DownloadNotifier.notify(context, done)
+        }
     }
 
-    private fun put(record: Record) {
+    private suspend fun fail(id: String, message: String?) {
+        var failed: Record? = null
+        update(id) { it.copy(state = State.FAILED, errorMessage = message).also { f -> failed = f } }
+        failed?.let { withContext(Dispatchers.Main) { DownloadNotifier.notify(context, it) } }
+    }
+
+    /** Cambia un registro desde el hilo de descarga, salvo que se haya pausado o borrado mientras tanto. */
+    private suspend fun update(id: String, change: (Record) -> Record) {
+        withContext(Dispatchers.Main) {
+            val r = records[id] ?: return@withContext
+            if (!r.isActive) return@withContext
+            val next = change(r)
+            put(next, force = next.state != r.state)
+            DownloadService.update(context)
+        }
+    }
+
+    private fun partFile(r: Record) = File(directory, r.relativePath + ".part")
+
+    /**
+     * Registros del gestor de descargas del sistema (versiones anteriores): se quitan de él y
+     * las que no hubieran terminado quedan en pausa para reanudarlas con el descargador propio.
+     */
+    private fun migrateLegacy(r: Record): Record {
+        val id = r.systemID ?: return r
+        if (r.state == State.COMPLETED) return r.copy(systemID = null)
+        val f = File(directory, r.relativePath)
+        if (f.exists() && r.totalBytes > 0 && f.length() >= r.totalBytes) {
+            return r.copy(state = State.COMPLETED, bytesWritten = f.length(), systemID = null, errorMessage = null)
+        }
+        // Quitarla del gestor del sistema borra también lo que llevara: se vuelve a empezar.
+        runCatching { context.getSystemService(android.app.DownloadManager::class.java).remove(id) }
+        f.delete()
+        return r.copy(state = State.PAUSED, bytesWritten = 0, systemID = null, errorMessage = null)
+    }
+
+    private fun put(record: Record, force: Boolean = true) {
         records = records + (record.id to record)
-        save()
+        save(force)
     }
 
-    /** Consulta el estado al gestor del sistema mientras haya descargas activas. */
-    private fun ensurePolling() {
-        if (poller?.isActive == true) return
-        poller = Library.scope.launch {
-            while (isActive) {
-                val active = records.values.filter { it.state == State.DOWNLOADING || it.state == State.QUEUED || it.state == State.PAUSED }
-                if (active.isEmpty()) break
-                val updates = withContext(Dispatchers.IO) { active.mapNotNull { query(it) } }
-                applyUpdates(updates)
-                delay(1000)
-            }
-        }
-    }
+    private var lastSave = 0L
 
-    /** Aviso del sistema de que una descarga ha terminado (bien o mal), aunque la app estuviera cerrada. */
-    fun refreshSystemDownload(systemID: Long) {
-        val r = records.values.firstOrNull { it.systemID == systemID } ?: return
-        query(r)?.let { applyUpdates(listOf(it)) }
-    }
-
-    /** Guarda los cambios de estado y notifica las descargas que acaban de terminar o fallar. */
-    private fun applyUpdates(updates: List<Record>) {
-        if (updates.isEmpty()) return
-        val before = records
-        records = records + updates.associateBy { it.id }
-        save()
-        for (u in updates) {
-            val old = before[u.id]?.state
-            val finished = u.state == State.COMPLETED || u.state == State.FAILED
-            if (finished && old != u.state && old != State.COMPLETED) DownloadNotifier.notify(context, u)
-        }
-    }
-
-    private fun query(r: Record): Record? {
-        val id = r.systemID ?: return r.copy(state = State.FAILED, errorMessage = "Descarga interrumpida")
-        manager.query(DownloadManager.Query().setFilterById(id)).use { c ->
-            if (!c.moveToFirst()) {
-                // El sistema ya no la tiene: si el fichero está entero, se da por completada.
-                val f = File(directory, r.relativePath)
-                return if (f.exists() && f.length() > 0 && (r.totalBytes == 0L || f.length() >= r.totalBytes))
-                    r.copy(state = State.COMPLETED, bytesWritten = f.length(), totalBytes = maxOf(r.totalBytes, f.length()))
-                else r.copy(state = State.FAILED, errorMessage = "Descarga cancelada")
-            }
-            val status = c.getInt(c.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS))
-            val written = c.getLong(c.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR))
-            val total = c.getLong(c.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES)).takeIf { it > 0 } ?: r.totalBytes
-            val reason = c.getInt(c.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON))
-            val updated = when (status) {
-                DownloadManager.STATUS_SUCCESSFUL -> r.copy(state = State.COMPLETED, bytesWritten = total, totalBytes = total, errorMessage = null)
-                DownloadManager.STATUS_FAILED -> r.copy(state = State.FAILED, errorMessage = failureMessage(reason), systemID = null)
-                    .also { manager.remove(id) }
-                DownloadManager.STATUS_PAUSED -> r.copy(state = State.PAUSED, bytesWritten = written, totalBytes = total, errorMessage = pausedMessage(reason))
-                else -> r.copy(state = State.DOWNLOADING, bytesWritten = written, totalBytes = total, errorMessage = null)
-            }
-            return updated.takeIf { it != r }
-        }
-    }
-
-    private fun failureMessage(reason: Int): String = when (reason) {
-        401, 403 -> "El servidor ha rechazado el usuario o la contraseña (HTTP $reason). Revísalos en Ajustes."
-        in 400..599 -> "Error del servidor (HTTP $reason)"
-        DownloadManager.ERROR_INSUFFICIENT_SPACE -> "No hay espacio suficiente en el teléfono"
-        DownloadManager.ERROR_TOO_MANY_REDIRECTS -> "Demasiadas redirecciones"
-        DownloadManager.ERROR_CANNOT_RESUME -> "No se pudo reanudar la descarga"
-        else -> "La descarga ha fallado (código $reason)"
-    }
-
-    private fun pausedMessage(reason: Int): String? = when (reason) {
-        DownloadManager.PAUSED_WAITING_FOR_NETWORK -> "Esperando conexión…"
-        DownloadManager.PAUSED_WAITING_TO_RETRY -> "Reintentando…"
-        DownloadManager.PAUSED_QUEUED_FOR_WIFI -> "Esperando Wi-Fi…"
-        else -> null
-    }
-
-    private fun save() {
+    private fun save(force: Boolean = true) {
+        val now = System.currentTimeMillis()
+        if (!force && now - lastSave < 3000) return
+        lastSave = now
         val snapshot = records
         Library.scope.launch(Storage.io) { Storage.save(snapshot, "downloads.json") }
     }

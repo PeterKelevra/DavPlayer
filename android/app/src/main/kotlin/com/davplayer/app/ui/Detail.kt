@@ -260,17 +260,22 @@ private fun DownloadButton(item: LibraryItem, f: LibraryFile) {
             Downloads.State.FAILED -> IconButton(onClick = { Downloads.retry(r) }) {
                 Icon(Icons.Rounded.ErrorOutline, "Error · reintentar", tint = MaterialTheme.colorScheme.error)
             }
-            else -> IconButton(onClick = { confirm = true }) {
+            // En pausa: anillo naranja con lo que lleva; al pulsar sigue donde iba
+            Downloads.State.PAUSED -> IconButton(onClick = { Downloads.resume(r) }) {
+                CircularProgressIndicator(progress = { r.fraction.toFloat() }, modifier = Modifier.size(28.dp), strokeWidth = 3.dp, color = Partial)
+                Icon(Icons.Rounded.Download, "Reanudar descarga", Modifier.size(16.dp), tint = Partial)
+            }
+            else -> IconButton(onClick = { Downloads.pause(r) }) {
                 if (r.fraction > 0) CircularProgressIndicator(progress = { r.fraction.toFloat() }, modifier = Modifier.size(28.dp), strokeWidth = 3.dp)
                 else CircularProgressIndicator(Modifier.size(28.dp), strokeWidth = 3.dp)
-                Icon(Icons.Rounded.Stop, "Cancelar", Modifier.size(14.dp))
+                Icon(Icons.Rounded.Pause, "Pausar descarga", Modifier.size(14.dp))
             }
         }
     }
     if (confirm && r != null) {
         AlertDialog(
             onDismissRequest = { confirm = false },
-            title = { Text(if (r.state == Downloads.State.COMPLETED) "¿Borrar la descarga?" else "¿Cancelar la descarga?") },
+            title = { Text("¿Borrar la descarga?") },
             text = { Text("Podrás volver a descargarla cuando quieras.") },
             confirmButton = { TextButton(onClick = { Downloads.delete(r); confirm = false }) { Text("Borrar") } },
             dismissButton = { TextButton(onClick = { confirm = false }) { Text("No") } },
@@ -280,7 +285,10 @@ private fun DownloadButton(item: LibraryItem, f: LibraryFile) {
 
 @Composable
 private fun SeasonDownloadButton(item: LibraryItem, files: List<LibraryFile>) {
-    val pending = files.filter { Downloads.record(it.file) == null || Downloads.record(it.file)?.state == Downloads.State.FAILED }
+    val pending = files.filter {
+        val state = Downloads.record(it.file)?.state
+        state == null || state == Downloads.State.FAILED || state == Downloads.State.PAUSED
+    }
     val allDone = files.all { Downloads.isDownloaded(it.file) }
     when {
         allDone -> Icon(Icons.Rounded.DownloadDone, "Temporada descargada", tint = Downloaded, modifier = Modifier.padding(12.dp))
