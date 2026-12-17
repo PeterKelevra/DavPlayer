@@ -19,6 +19,15 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "0.3.5",
+          "buildVersion": "12",
+          "date": "2026-12-17",
+          "localizedDescription": "iOS: pausar y reanudar descargas ya conserva todo lo descargado (antes podía volver a empezar). El reproductor se ajusta bien al girar el móvil, también en pausa, y «Rellenar pantalla» solo actúa en horizontal.",
+          "downloadURL": "https://github.com/PeterKelevra/DavPlayer/releases/download/v0.3.5/DavPlayer-0.3.5.ipa",
+          "size": 50966179,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "0.3.4",
           "buildVersion": "11",
           "date": "2026-12-17",
