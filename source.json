@@ -19,6 +19,15 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "0.3.1",
+          "buildVersion": "8",
+          "date": "2026-12-17",
+          "localizedDescription": "Botón para ver la contraseña al configurar el servidor. «Continuar» y «Reproducir» con el mismo ancho en la lista de episodios, para que calidad y tamaño queden alineados.",
+          "downloadURL": "https://github.com/PeterKelevra/DavPlayer/releases/download/v0.3.1/DavPlayer-0.3.1.ipa",
+          "size": 50894067,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "0.3.0",
           "buildVersion": "7",
           "date": "2026-12-16",
