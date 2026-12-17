@@ -98,7 +98,8 @@ final class PlayerModel: NSObject {
     @ObservationIgnored private var didStart = false
     @ObservationIgnored private var didLoadSavedSubtitles = false
     @ObservationIgnored private weak var videoView: UIView?
-    @ObservationIgnored private var appliedFill = false
+    /// Tamaño del vídeo con el que se calculó el relleno (hasta conocerlo, VLC da 0×0).
+    @ObservationIgnored private var appliedVideoSize = CGSize.zero
     /// Subtítulos descargados que se han añadido a VLC y aún no tienen pista (VLC las llama «Track N»).
     @ObservationIgnored private var pendingExternal: [SubtitleStore.Saved] = []
     /// Pista de VLC → subtítulo descargado que contiene.
@@ -218,13 +219,15 @@ final class PlayerModel: NSObject {
 
     /// Para rellenar se usa el factor de escala de VLC (como la app oficial de VLC): amplía el vídeo
     /// lo justo para cubrir la pantalla y recorta lo que sobra, con los subtítulos a su tamaño normal.
+    /// Solo en horizontal: en vertical rellenar recortaría casi todo el vídeo, así que se ve entero.
     /// 0 = encajar (automático).
     func applyFill(animated: Bool = false) {
         guard let view = videoView else { return }
         var factor: Float = 0
         let video = player.videoSize
         let box = view.bounds.size
-        if fillScreen, video.width > 0, video.height > 0, box.width > 0, box.height > 0 {
+        appliedVideoSize = video
+        if fillScreen, video.width > 0, video.height > 0, box.width > box.height, box.height > 0 {
             let videoRatio = video.width / video.height
             let boxRatio = box.width / box.height
             if abs(videoRatio - boxRatio) > 0.01 {
@@ -235,7 +238,13 @@ final class PlayerModel: NSObject {
             }
         }
         if abs(player.scaleFactor - factor) > 0.001 { player.scaleFactor = factor }
-        appliedFill = fillScreen && factor > 0
+    }
+
+    /// En pausa VLC no vuelve a pintar el fotograma al cambiar el tamaño de la vista (al girar el
+    /// móvil) y se queda con el encuadre anterior: se fuerza pintando el siguiente fotograma.
+    func redrawIfPaused() {
+        guard !player.isPlaying, player.state == .paused else { return }
+        player.gotoNextFrame()
     }
 
     /// Añade un subtítulo descargado y, si `select`, lo activa.
@@ -388,7 +397,7 @@ final class PlayerModel: NSObject {
         if !didLoadSavedSubtitles, !audioTracks.isEmpty || !subtitleTracks.isEmpty || position > 2 {
             loadSavedSubtitles()
         }
-        if fillScreen != appliedFill { applyFill() }
+        if player.videoSize != appliedVideoSize { applyFill() }
         saveProgress(force: false)
     }
 }

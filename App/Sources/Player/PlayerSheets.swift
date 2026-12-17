@@ -120,7 +120,7 @@ struct PlayerOptionsSheet: View {
                 } header: {
                     Text("Imagen")
                 } footer: {
-                    Text("Amplía el vídeo hasta ocupar toda la pantalla, sin barras negras, recortando lo que sobresale por los lados o por arriba y abajo. Se recuerda para los siguientes vídeos.")
+                    Text("Con el móvil en horizontal, amplía el vídeo hasta ocupar toda la pantalla, sin barras negras, recortando lo que sobresale. En vertical el vídeo se ve siempre entero. Se recuerda para los siguientes vídeos.")
                 }
             }
             .navigationTitle("Opciones")

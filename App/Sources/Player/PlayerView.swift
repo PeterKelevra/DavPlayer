@@ -9,6 +9,10 @@ struct VLCVideoSurface: UIViewRepresentable {
     final class Container: UIView {
         let video = UIView()
         var onLayout: (() -> Void)?
+        private var pendingRelayout: DispatchWorkItem?
+        /// Al terminar un cambio de tamaño (p. ej. un giro).
+        var onLayoutSettled: (() -> Void)?
+        private var lastSize = CGSize.zero
 
         override init(frame: CGRect) {
             super.init(frame: frame)
@@ -26,6 +30,17 @@ struct VLCVideoSurface: UIViewRepresentable {
             super.layoutSubviews()
             video.frame = bounds
             onLayout?()
+            guard bounds.size != lastSize else { return }
+            lastSize = bounds.size
+            // Al girar, se repite al acabar la animación (VLC puede tardar en enterarse del tamaño nuevo,
+            // sobre todo en pausa, y quedarse con el encuadre anterior).
+            pendingRelayout?.cancel()
+            let work = DispatchWorkItem { [weak self] in
+                self?.onLayout?()
+                self?.onLayoutSettled?()
+            }
+            pendingRelayout = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.45, execute: work)
         }
     }
 
@@ -37,6 +52,7 @@ struct VLCVideoSurface: UIViewRepresentable {
             view.setContentCompressionResistancePriority(.defaultLow, for: axis)
         }
         view.onLayout = { [weak model] in model?.applyFill(animated: false) }
+        view.onLayoutSettled = { [weak model] in model?.redrawIfPaused() }
         model.attach(to: view.video)
         return view
     }
@@ -146,6 +162,20 @@ struct PlayerContent: View {
             }
             if ProcessInfo.processInfo.arguments.contains("-debugSubtitles") {
                 Task { try? await Task.sleep(for: .seconds(8)); open(.subtitles) }
+            }
+            // `-debugRotate YES|PAUSE`: gira a horizontal y luego a vertical cada 8 s (con PAUSE, antes pausa).
+            if let i = debugArgs.firstIndex(of: "-debugRotate") {
+                Task {
+                    if i + 1 < debugArgs.count, debugArgs[i + 1] == "PAUSE" {
+                        try? await Task.sleep(for: .seconds(6))
+                        model.togglePlay()
+                    }
+                    for (delay, mask) in [(8, UIInterfaceOrientationMask.landscapeRight), (8, .portrait)] {
+                        try? await Task.sleep(for: .seconds(delay))
+                        let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene
+                        scene?.requestGeometryUpdate(.iOS(interfaceOrientations: mask))
+                    }
+                }
             }
             if debugArgs.contains("-debugAudioSheet") {
                 Task { try? await Task.sleep(for: .seconds(8)); open(.audio) }
