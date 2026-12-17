@@ -65,6 +65,7 @@ final class DownloadManager {
     /// Si la app está en primer plano (se lee desde el hilo del delegado).
     nonisolated static let appIsActive = OSAllocatedUnfairLock(initialState: true)
 
+
     nonisolated static let downloadsDirectory: URL = {
         let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("Descargas", isDirectory: true)
@@ -79,6 +80,8 @@ final class DownloadManager {
         config.sessionSendsLaunchEvents = true
         config.allowsCellularAccess = true
         config.httpMaximumConnectionsPerHost = 3
+        // Si iOS abre la app en segundo plano (para terminar descargas), no está activa.
+        Self.appIsActive.withLock { $0 = UIApplication.shared.applicationState != .background }
         session = URLSession(configuration: config, delegate: delegate, delegateQueue: nil)
         let center = NotificationCenter.default
         center.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
@@ -305,6 +308,16 @@ final class DownloadManager {
         }
     }
 
+    /// Una descarga que debería estar en marcha pero ya no tiene tarea (la app se cerró o iOS la
+    /// canceló): se vuelve a lanzar desde lo guardado.
+    fileprivate func reattach(id: String) {
+        guard let r = records[id], r.state == .downloading || r.state == .queued,
+              !foreground.isActive(id) else { return }
+        downloadLog.notice("Retomando descarga interrumpida \(id.suffix(40), privacy: .public)")
+        start(r)
+        save(force: true)
+    }
+
     /// Una descarga en segundo plano ha guardado su parte y la app está abierta: sigue aquí.
     fileprivate func continueInForeground(id: String) {
         guard let r = records[id], r.state == .downloading else { return }
@@ -342,8 +355,11 @@ final class DownloadManager {
     /// Al arrancar, sincroniza el estado guardado con las tareas que sigan vivas en el sistema.
     private func reconcile() {
         session.getAllTasks { tasks in
-            let alive = Set(tasks.compactMap(Self.fileID(of:)))
+            // Solo cuentan las que siguen en marcha: al cerrar la app desde el selector, iOS cancela
+            // sus descargas y al volver a abrirla aún pueden aparecer aquí, ya canceladas.
+            let alive = Set(tasks.filter { $0.state == .running || $0.state == .suspended }.compactMap(Self.fileID(of:)))
             Task { @MainActor in
+                var interrupted: [String] = []
                 for (id, r) in self.records where r.state != .completed && !alive.contains(id) {
                     // Si el fichero ya está entero en disco (p. ej. la app se cerró justo al terminar),
                     // se da por completada en lugar de marcarla como error.
@@ -358,10 +374,8 @@ final class DownloadManager {
                         fixed.resumeData = nil
                     } else {
                         fixed.bytesWritten = Self.partSize(r.relativePath)
-                        if r.state == .downloading || r.state == .queued {
-                            fixed.state = r.resumeData != nil || fixed.bytesWritten > 0 ? .paused : .failed
-                            if fixed.state == .failed { fixed.errorMessage = "Descarga interrumpida" }
-                        }
+                        // Estaba descargando cuando se cerró la app: se retoma sola desde lo guardado.
+                        if r.state == .downloading || r.state == .queued { interrupted.append(id) }
                     }
                     self.records[id] = fixed
                 }
@@ -369,6 +383,7 @@ final class DownloadManager {
                     let url = Self.downloadsDirectory.appendingPathComponent(r.relativePath)
                     if !FileManager.default.fileExists(atPath: url.path) { self.records[id] = nil }
                 }
+                interrupted.forEach { self.reattach(id: $0) }
                 self.save(force: true)
             }
         }
@@ -610,8 +625,14 @@ final class DownloadDelegate: NSObject, URLSessionDownloadDelegate, @unchecked S
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
         guard let error, let id = DownloadManager.fileID(of: task) else { return }
         let nsError = error as NSError
-        // Cancelaciones propias (pausa o borrado) ya se gestionan en DownloadManager.
-        if nsError.code == NSURLErrorCancelled { return }
+        if nsError.code == NSURLErrorCancelled {
+            // Cancelada por iOS (se cerró la app desde el selector, o se desactivó la actualización en
+            // segundo plano): se retoma. Las cancelaciones propias (pausa, borrado) no traen motivo.
+            if nsError.userInfo[NSURLErrorBackgroundTaskCancelledReasonKey] != nil {
+                Task { @MainActor in DownloadManager.shared.reattach(id: id) }
+            }
+            return
+        }
         let resume = nsError.userInfo[NSURLSessionDownloadTaskResumeData] as? Data
         Task { @MainActor in
             DownloadManager.shared.didFinish(id: id, error: error.localizedDescription, resumeData: resume)
