@@ -25,6 +25,9 @@ struct DownloadsView: View {
                 }
             }
         }
+        .contentMargins(.top, 4, for: .scrollContent)
+        .listSectionSpacing(10)   // la barra de espacio, cerca del listado
+        .environment(\.defaultMinListRowHeight, 0)   // la fila de la barra, sin alto mínimo de 44   // sin el hueco de cabecera de sección del List
         .screenHeader("Descargas")
     }
 
