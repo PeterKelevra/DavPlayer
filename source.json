@@ -19,6 +19,15 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "0.3.8",
+          "buildVersion": "15",
+          "date": "2026-12-25",
+          "localizedDescription": "iOS: barra de espacio en Descargas más ajustada al título y al listado.",
+          "downloadURL": "https://github.com/PeterKelevra/DavPlayer/releases/download/v0.3.8/DavPlayer-0.3.8.ipa",
+          "size": 50978994,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "0.3.7",
           "buildVersion": "14",
           "date": "2026-12-17",
