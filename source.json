@@ -19,6 +19,15 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "0.3.9",
+          "buildVersion": "16",
+          "date": "2026-12-28",
+          "localizedDescription": "Web: al volver de una ficha, Inicio y sus filas mantienen la posición del scroll.",
+          "downloadURL": "https://github.com/PeterKelevra/DavPlayer/releases/download/v0.3.9/DavPlayer-0.3.9.ipa",
+          "size": 50978994,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "0.3.8",
           "buildVersion": "15",
           "date": "2026-12-25",
