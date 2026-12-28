@@ -91,7 +91,7 @@ export default function HomePage() {
         {cont.length ? (
           <section>
             <RowHeader title="Continuar viendo" />
-            <HorizontalRow>
+            <HorizontalRow memoryKey="home:continuar">
               {cont.map(({ item, file }) => (
                 <ContinueCard key={file.id} item={item} file={file} />
               ))}
@@ -102,7 +102,7 @@ export default function HomePage() {
         {collections.map((c, index) => (
           <section key={c.title}>
             <RowHeader title={c.title} to={c.items.length > ROW_LIMIT / 2 ? `/collection/${index}` : undefined} />
-            <HorizontalRow>
+            <HorizontalRow memoryKey={`home:${c.title}`}>
               {c.items.slice(0, ROW_LIMIT).map((item) => (
                 <PosterCard key={item.id} item={item} className="w-[120px]" />
               ))}

@@ -1,7 +1,8 @@
-import { createHashRouter, Navigate, NavLink, Outlet, RouterProvider, ScrollRestoration, useLocation } from 'react-router'
+import { createHashRouter, Navigate, NavLink, Outlet, RouterProvider, useLocation } from 'react-router'
 import { ArrowDownCircle, Film, House, Settings, Tv } from 'lucide-react'
 import { useRef } from 'react'
 import { Toasts, cn } from './components/ui'
+import { ScrollMemory } from './components/scrollMemory'
 import HomePage from './pages/HomePage'
 import LibraryPage, { CollectionPage } from './pages/LibraryPage'
 import DetailPage from './pages/DetailPage'
@@ -54,7 +55,7 @@ function Layout() {
         </nav>
       )}
       <Toasts />
-      <ScrollRestoration />
+      <ScrollMemory />
     </>
   )
 }

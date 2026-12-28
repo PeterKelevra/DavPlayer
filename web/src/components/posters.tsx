@@ -5,6 +5,7 @@ import { downloadBadge, useDownloads } from '../offline/downloads'
 import { isWatched, markWatched, progressFraction, useLibrary } from '../store/library'
 import { Img, ProgressBar, RatingBadge, cn } from './ui'
 import { usePlay } from '../player/usePlay'
+import { useRowScrollMemory } from './scrollMemory'
 
 export const itemPath = (item: LibraryItem) => `/item/${encodeURIComponent(item.id)}`
 
@@ -59,8 +60,10 @@ export function PosterGrid({ items }: { items: LibraryItem[] }) {
   )
 }
 
-export function HorizontalRow({ children }: { children: React.ReactNode }) {
-  return <div className="no-scrollbar flex snap-x scroll-px-4 gap-3 overflow-x-auto px-4 pb-1 after:w-1 after:shrink-0 after:content-[''] [&>*]:shrink-0 [&>*]:snap-start">{children}</div>
+/** Fila de carátulas con scroll horizontal. Con `memoryKey`, al volver a la pantalla sigue donde estaba. */
+export function HorizontalRow({ children, memoryKey }: { children: React.ReactNode; memoryKey?: string }) {
+  const ref = useRowScrollMemory<HTMLDivElement>(memoryKey)
+  return <div ref={ref} className="no-scrollbar flex snap-x scroll-px-4 gap-3 overflow-x-auto px-4 pb-1 after:w-1 after:shrink-0 after:content-[''] [&>*]:shrink-0 [&>*]:snap-start">{children}</div>
 }
 
 /** Tarjeta de "Continuar viendo": miniatura del episodio (o fondo), progreso y título. */
