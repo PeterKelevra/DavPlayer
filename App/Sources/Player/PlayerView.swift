@@ -87,6 +87,7 @@ struct PlayerContent: View {
     @State private var scrubbing: Double?
     @State private var showSubtitleSearch = false
     @State private var sheet: PlayerSheet?
+    @State private var external = ExternalDisplay.shared
 
     enum PlayerSheet: String, Identifiable {
         case audio, subtitles, options
@@ -109,6 +110,9 @@ struct PlayerContent: View {
                     .ignoresSafeArea()
                     .gesture(tapGesture(width: geo.size.width))
 
+                if model.isOnExternalDisplay {
+                    externalPlaceholder
+                }
                 if model.isBuffering && model.errorMessage == nil {
                     ProgressView().controlSize(.large).tint(.white)
                 }
@@ -172,7 +176,8 @@ struct PlayerContent: View {
                     }
                     for (delay, mask) in [(8, UIInterfaceOrientationMask.landscapeRight), (8, .portrait)] {
                         try? await Task.sleep(for: .seconds(delay))
-                        let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene
+                        let scene = UIApplication.shared.connectedScenes
+                            .first { $0.session.role == .windowApplication } as? UIWindowScene
                         scene?.requestGeometryUpdate(.iOS(interfaceOrientations: mask))
                     }
                 }
@@ -183,11 +188,40 @@ struct PlayerContent: View {
             #endif
             scheduleHide()
             UIApplication.shared.isIdleTimerDisabled = true
+            updateExternalOutput()
         }
+        .onChange(of: external.isConnected) { updateExternalOutput() }
         .onDisappear {
             model.stop()
+            ExternalDisplay.shared.endPresenting()
             UIApplication.shared.isIdleTimerDisabled = false
         }
+    }
+
+    /// Con una pantalla externa conectada (AirPlay/HDMI) el vídeo va solo allí y en el iPhone
+    /// quedan los controles, siempre visibles.
+    private func updateExternalOutput() {
+        external.refresh()
+        if external.isConnected {
+            model.setExternalOutput(external.beginPresenting())
+            hideTask?.cancel()
+            withAnimation { showControls = true }
+        } else {
+            model.setExternalOutput(nil)
+            scheduleHide()
+        }
+    }
+
+    private var externalPlaceholder: some View {
+        VStack(spacing: 12) {
+            Image(systemName: "tv").font(.system(size: 56, weight: .light))
+            Text("Reproduciendo en \(external.deviceName ?? "la pantalla externa")")
+                .font(.headline)
+                .multilineTextAlignment(.center)
+        }
+        .foregroundStyle(.white.opacity(0.7))
+        .padding(.horizontal, 32)
+        .allowsHitTesting(false)
     }
 
     // MARK: - Controles
@@ -264,6 +298,8 @@ struct PlayerContent: View {
     }
 
     private func toggleControls() {
+        // Con el vídeo en la pantalla externa, en el iPhone los controles no se ocultan
+        if model.isOnExternalDisplay && showControls { return }
         withAnimation { showControls.toggle() }
         if showControls { scheduleHide() }
     }
@@ -272,7 +308,7 @@ struct PlayerContent: View {
         hideTask?.cancel()
         hideTask = Task {
             try? await Task.sleep(for: .seconds(4))
-            guard !Task.isCancelled, model.isPlaying, scrubbing == nil, sheet == nil, !showSubtitleSearch else { return }
+            guard !Task.isCancelled, model.isPlaying, !model.isOnExternalDisplay, scrubbing == nil, sheet == nil, !showSubtitleSearch else { return }
             withAnimation { showControls = false }
         }
     }

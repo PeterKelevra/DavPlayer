@@ -7,7 +7,18 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
                      didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
         UNUserNotificationCenter.current().delegate = self
+        _ = ExternalDisplay.shared   // empieza a vigilar si se conecta una pantalla externa
         return true
+    }
+
+    /// La pantalla externa (AirPlay, HDMI) tiene su propia escena, para poner el vídeo solo allí.
+    func application(_ application: UIApplication, configurationForConnecting connectingSceneSession: UISceneSession,
+                     options: UIScene.ConnectionOptions) -> UISceneConfiguration {
+        let config = UISceneConfiguration(name: nil, sessionRole: connectingSceneSession.role)
+        if connectingSceneSession.role == .windowExternalDisplayNonInteractive {
+            config.delegateClass = ExternalSceneDelegate.self
+        }
+        return config
     }
 
     /// Con la app abierta, el aviso de la descarga también se muestra como banner.

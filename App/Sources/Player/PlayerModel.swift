@@ -97,7 +97,12 @@ final class PlayerModel: NSObject {
     @ObservationIgnored private var lastProgressSave = Date.distantPast
     @ObservationIgnored private var didStart = false
     @ObservationIgnored private var didLoadSavedSubtitles = false
+    /// Vista en la que pinta VLC ahora mismo (la del iPhone o la de la pantalla externa).
     @ObservationIgnored private weak var videoView: UIView?
+    /// La vista del vídeo en el iPhone.
+    @ObservationIgnored private weak var phoneView: UIView?
+    /// El vídeo se ve en la pantalla externa (AirPlay/HDMI) y en el iPhone solo quedan los controles.
+    private(set) var isOnExternalDisplay = false
     /// Tamaño del vídeo con el que se calculó el relleno (hasta conocerlo, VLC da 0×0).
     @ObservationIgnored private var appliedVideoSize = CGSize.zero
     /// Subtítulos descargados que se han añadido a VLC y aún no tienen pista (VLC las llama «Track N»).
@@ -131,8 +136,9 @@ final class PlayerModel: NSObject {
     }
 
     func attach(to view: UIView) {
-        videoView = view
-        player.drawable = view
+        phoneView = view
+        videoView = isOnExternalDisplay ? videoView : view
+        player.drawable = videoView
         if !didStart {
             didStart = true
             // La sesión de audio debe estar activa; si no, iOS puede silenciar la salida de VLC.
@@ -201,6 +207,16 @@ final class PlayerModel: NSObject {
         subtitleSize = size
         SubtitleSize.saved = size
         applySubtitleSize()
+    }
+
+    /// Lleva el vídeo a la pantalla externa (`view`) o lo devuelve al iPhone (nil).
+    func setExternalOutput(_ view: UIView?) {
+        guard let target = view ?? phoneView, target !== videoView else { return }
+        isOnExternalDisplay = view != nil
+        videoView = target
+        player.drawable = target
+        applyFill()
+        redrawIfPaused()
     }
 
     /// VLCKit lo tiene pero no lo publica en sus cabeceras (la app oficial de VLC lo usa igual).
