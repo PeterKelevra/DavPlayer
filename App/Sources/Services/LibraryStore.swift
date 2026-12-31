@@ -1,6 +1,9 @@
 import Foundation
 import Observation
 import DavCore
+import os
+
+let libraryLog = Logger(subsystem: "DavPlayer", category: "library")
 
 /// Estado global: servidores configurados, catálogo y progreso de reproducción.
 @MainActor
@@ -139,15 +142,28 @@ final class LibraryStore {
         for server in servers {
             guard let client = client(for: server.id) else { continue }
             scanStatus = "Explorando \(server.name)…"
+            let previous = items.flatMap(\.files).map(\.file).filter { $0.serverID == server.id }
             do {
-                let found = try await client.scanVideos(roots: server.rootPaths) { folders in
+                let result = try await client.scanVideos(roots: server.rootPaths) { folders in
                     Task { @MainActor in LibraryStore.shared.scanStatus = "Explorando \(server.name)… \(folders) carpetas" }
                 }
-                files.append(contentsOf: found)
+                files.append(contentsOf: result.files)
+                if !result.failedFolders.isEmpty {
+                    // De las carpetas que no se pudieron leer se conserva lo que ya se conocía
+                    let prefixes = result.failedFolders.map { WebDAVClient.normalize($0) + "/" }
+                    let found = Set(result.files.map(\.id))
+                    files.append(contentsOf: previous.filter { f in
+                        !found.contains(f.id) && prefixes.contains { WebDAVClient.normalize(f.path).hasPrefix($0) }
+                    })
+                    let n = result.failedFolders.count
+                    libraryLog.error("escaneo \(server.name, privacy: .public): \(n) carpetas sin leer: \(result.firstError ?? "-", privacy: .public)")
+                    lastError = "\(server.name): no se \(n == 1 ? "pudo" : "pudieron") leer \(n) \(n == 1 ? "carpeta" : "carpetas") (\(result.firstError ?? "error")). Vuelve a escanear más tarde."
+                }
             } catch {
+                libraryLog.error("escaneo \(server.name, privacy: .public): \(error.localizedDescription, privacy: .public)")
                 lastError = "\(server.name): \(error.localizedDescription)"
-                // Si falla un servidor, conservamos sus ficheros anteriores.
-                files.append(contentsOf: items.flatMap(\.files).map(\.file).filter { $0.serverID == server.id })
+                // Si falla el servidor entero, conservamos sus ficheros anteriores.
+                files.append(contentsOf: previous)
             }
         }
 

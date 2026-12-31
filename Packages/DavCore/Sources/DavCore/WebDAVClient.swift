@@ -82,41 +82,84 @@ public final class WebDAVClient: Sendable {
         return items.filter { Self.normalize($0.path) != selfPath }
     }
 
+    /// Resultado de explorar un servidor.
+    public struct ScanResult: Sendable {
+        /// Ficheros de vídeo encontrados.
+        public var files: [MediaFile]
+        /// Carpetas que no se pudieron leer ni tras reintentar (su contenido no está en `files`).
+        public var failedFolders: [String]
+        /// El primer error, para mostrarlo.
+        public var firstError: String?
+    }
+
     /// Recorre recursivamente las carpetas y devuelve los ficheros de vídeo.
+    ///
+    /// Una carpeta que falla (Real-Debrid a veces devuelve errores sueltos al hacer muchas peticiones
+    /// seguidas) se reintenta y, si sigue fallando, se apunta en `failedFolders` y se sigue con el
+    /// resto: así un fallo puntual no impide que entren los ficheros nuevos de las demás carpetas.
+    /// Solo se lanza error si no se puede leer ninguna raíz (servidor caído, contraseña mal…).
     public func scanVideos(roots: [String], maxConcurrent: Int = 6,
-                           progress: (@Sendable (Int) -> Void)? = nil) async throws -> [MediaFile] {
+                           progress: (@Sendable (Int) -> Void)? = nil) async throws -> ScanResult {
         var pending = roots
         var visited = Set<String>()
         var found: [MediaFile] = []
+        var failed: [String] = []
+        var firstError: Error?
         var foldersDone = 0
+        let rootSet = Set(roots.map(Self.normalize))
 
         while !pending.isEmpty {
             let batch = Array(pending.prefix(maxConcurrent))
             pending.removeFirst(batch.count)
-            let results = try await withThrowingTaskGroup(of: [DAVItem].self) { group in
+            let results = await withTaskGroup(of: (String, Result<[DAVItem], Error>).self) { group in
                 for dir in batch where visited.insert(Self.normalize(dir)).inserted {
-                    group.addTask { try await self.list(dir) }
+                    group.addTask { (dir, await self.listRetrying(dir)) }
                 }
-                var all: [[DAVItem]] = []
-                for try await r in group { all.append(r) }
+                var all: [(String, Result<[DAVItem], Error>)] = []
+                for await r in group { all.append(r) }
                 return all
             }
-            for items in results {
+            for (dir, result) in results {
                 foldersDone += 1
-                for item in items {
-                    if item.isDirectory {
-                        pending.append(item.path)
-                    } else if VideoExtensions.isVideo(item.name), !FilenameParser.isSample(item.name) {
-                        found.append(MediaFile(serverID: config.id, path: item.path, size: item.size, modified: item.modified))
+                switch result {
+                case .success(let items):
+                    for item in items {
+                        if item.isDirectory {
+                            pending.append(item.path)
+                        } else if VideoExtensions.isVideo(item.name), !FilenameParser.isSample(item.name) {
+                            found.append(MediaFile(serverID: config.id, path: item.path, size: item.size, modified: item.modified))
+                        }
                     }
+                case .failure(let error):
+                    // Con la contraseña mal, o si no se puede leer una raíz, no tiene sentido seguir
+                    if case WebDAVError.unauthorized = error { throw error }
+                    if rootSet.contains(Self.normalize(dir)) { throw error }
+                    failed.append(dir)
+                    if firstError == nil { firstError = error }
                 }
             }
             progress?(foldersDone)
         }
-        return found
+        return ScanResult(files: found, failedFolders: failed, firstError: firstError?.localizedDescription)
     }
 
-    static func normalize(_ path: String) -> String {
+    /// `list` con hasta 3 intentos (los errores de red o del servidor suelen ser momentáneos).
+    private func listRetrying(_ dir: String) async -> Result<[DAVItem], Error> {
+        var lastError: Error = WebDAVError.invalidResponse
+        for attempt in 0..<3 {
+            if attempt > 0 { try? await Task.sleep(nanoseconds: UInt64(attempt) * 1_000_000_000) }
+            do {
+                return .success(try await list(dir))
+            } catch WebDAVError.unauthorized {
+                return .failure(WebDAVError.unauthorized)
+            } catch {
+                lastError = error
+            }
+        }
+        return .failure(lastError)
+    }
+
+    public static func normalize(_ path: String) -> String {
         var p = path.removingPercentEncoding ?? path
         while p.hasSuffix("/") && p.count > 1 { p.removeLast() }
         return p

@@ -14,7 +14,7 @@ import {
   type MediaKind,
   type ServerConfig,
 } from '../core/models'
-import { WebDAVClient } from '../core/webdav'
+import { normalizePath, WebDAVClient } from '../core/webdav'
 import { idb, persistSlice } from './idb'
 
 export interface PlaybackProgress {
@@ -200,16 +200,24 @@ export async function scan() {
       const client = clientFor(server.id)
       if (!client) continue
       set({ scanStatus: `Explorando ${server.name}…` })
+      const previous = previousFiles.filter((f) => f.serverID === server.id)
       try {
-        files.push(
-          ...(await client.scanVideos(server.rootPaths, 6, (folders) =>
-            set({ scanStatus: `Explorando ${server.name}… ${folders} carpetas` }),
-          )),
+        const result = await client.scanVideos(server.rootPaths, 6, (folders) =>
+          set({ scanStatus: `Explorando ${server.name}… ${folders} carpetas` }),
         )
+        files.push(...result.files)
+        if (result.failedFolders.length) {
+          // De las carpetas que no se pudieron leer se conserva lo que ya se conocía
+          const prefixes = result.failedFolders.map((d) => normalizePath(d) + '/')
+          const found = new Set(result.files.map(fileID))
+          files.push(...previous.filter((f) => !found.has(fileID(f)) && prefixes.some((p) => normalizePath(f.path).startsWith(p))))
+          const n = result.failedFolders.length
+          errors.push(`${server.name}: no se ${n === 1 ? 'pudo' : 'pudieron'} leer ${n} ${n === 1 ? 'carpeta' : 'carpetas'} (${result.firstError ?? 'error'}). Vuelve a escanear más tarde.`)
+        }
       } catch (e) {
         errors.push(`${server.name}: ${e instanceof Error ? e.message : String(e)}`)
-        // Si falla un servidor, se conservan sus ficheros anteriores.
-        files.push(...previousFiles.filter((f) => f.serverID === server.id))
+        // Si falla el servidor entero, se conservan sus ficheros anteriores.
+        files.push(...previous)
       }
     }
     const known = new Set(files.map(fileID))

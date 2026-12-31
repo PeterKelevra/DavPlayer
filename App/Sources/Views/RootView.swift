@@ -29,6 +29,49 @@ struct RootView: View {
                 args.firstIndex(of: "-" + key).flatMap { $0 + 1 < args.count ? args[$0 + 1] : nil }
             }
             if let t = value("debugTab").flatMap(Int.init) { tab = t }
+            // `-debugDumpDav <texto>`: escribe en Documents/davdump.txt lo que hay en las carpetas
+            // de primer nivel cuyo nombre contiene <texto> (también lo que no es vídeo).
+            if let needle = value("debugDumpDav")?.lowercased() {
+                Task {
+                    var out = ""
+                    for server in library.servers {
+                        guard let client = library.client(for: server.id) else { continue }
+                        out += "servidor \(server.name) raíces \(server.rootPaths)\n"
+                        // Dos niveles: la raíz y sus carpetas (p. ej. /torrents/<torrent>)
+                        var level = server.rootPaths
+                        for _ in 0..<2 {
+                            var next: [String] = []
+                            for dir in level {
+                                for entry in (try? await client.list(dir)) ?? [] {
+                                    if entry.name.lowercased().contains(needle) {
+                                        out += "\(entry.isDirectory ? "D" : "F") \(entry.path) \(entry.size ?? -1)\n"
+                                        if entry.isDirectory {
+                                            for sub in (try? await client.list(entry.path)) ?? [] {
+                                                out += "   \(sub.isDirectory ? "D" : "F") \(sub.name) \(sub.size ?? -1)\n"
+                                            }
+                                        }
+                                    } else if entry.isDirectory {
+                                        next.append(entry.path)
+                                    }
+                                }
+                            }
+                            level = next
+                        }
+                    }
+                    let url = URL.documentsDirectory.appending(path: "davdump.txt")
+                    try? out.write(to: url, atomically: true, encoding: .utf8)
+                }
+            }
+            // `-debugScan`: explora ya y deja el resultado en Documents/scan.txt.
+            if args.contains("-debugScan") {
+                Task {
+                    await library.scan()
+                    let files = library.items.flatMap(\.files)
+                    let out = "error=\(library.lastError ?? "-")\nitems=\(library.items.count) ficheros=\(files.count)\n"
+                        + files.map(\.file.path).sorted().joined(separator: "\n")
+                    try? out.write(to: URL.documentsDirectory.appending(path: "scan.txt"), atomically: true, encoding: .utf8)
+                }
+            }
             if args.contains("-debugCancelDownloads") {
                 DownloadManager.shared.sortedRecords.forEach { DownloadManager.shared.delete($0) }
             }

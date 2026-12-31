@@ -1,9 +1,11 @@
 package com.davplayer.core
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import okhttp3.Credentials
 import okhttp3.HttpUrl
@@ -23,10 +25,10 @@ import java.time.format.DateTimeFormatter
 import java.util.concurrent.TimeUnit
 import javax.xml.parsers.SAXParserFactory
 
-class WebDavException(message: String) : IOException(message) {
+class WebDavException(message: String, val isAuthError: Boolean = false) : IOException(message) {
     companion object {
         fun http(code: Int) = WebDavException("El servidor WebDAV respondió con el código $code")
-        val unauthorized get() = WebDavException("Usuario o contraseña WebDAV incorrectos")
+        val unauthorized get() = WebDavException("Usuario o contraseña WebDAV incorrectos", isAuthError = true)
         val invalidResponse get() = WebDavException("Respuesta WebDAV no válida")
     }
 }
@@ -80,22 +82,48 @@ class WebDavClient(
         }
     }
 
-    /** Recorre recursivamente las carpetas y devuelve los ficheros de vídeo. */
+    /** Resultado de explorar un servidor. */
+    data class ScanResult(
+        val files: List<MediaFile>,
+        /** Carpetas que no se pudieron leer ni tras reintentar (su contenido no está en [files]). */
+        val failedFolders: List<String>,
+        /** El primer error, para mostrarlo. */
+        val firstError: String?,
+    )
+
+    /**
+     * Recorre recursivamente las carpetas y devuelve los ficheros de vídeo.
+     *
+     * Una carpeta que falla (Real-Debrid a veces devuelve errores sueltos al hacer muchas peticiones
+     * seguidas) se reintenta y, si sigue fallando, se apunta en `failedFolders` y se sigue con el resto:
+     * así un fallo puntual no impide que entren los ficheros nuevos de las demás carpetas.
+     * Solo se lanza error si no se puede leer una raíz o la contraseña es incorrecta.
+     */
     suspend fun scanVideos(
         roots: List<String>,
         maxConcurrent: Int = 6,
         progress: ((Int) -> Unit)? = null,
-    ): List<MediaFile> = coroutineScope {
+    ): ScanResult = coroutineScope {
         val pending = ArrayDeque(roots)
+        val rootSet = roots.map(::normalize).toHashSet()
         val visited = HashSet<String>()
         val found = ArrayList<MediaFile>()
+        val failed = ArrayList<String>()
+        var firstError: String? = null
         var foldersDone = 0
         while (pending.isNotEmpty()) {
             val batch = buildList { repeat(minOf(maxConcurrent, pending.size)) { add(pending.removeFirst()) } }
                 .filter { visited.add(normalize(it)) }
-            val results = batch.map { dir -> async { list(dir) } }.awaitAll()
-            for (items in results) {
+            val results = batch.map { dir -> async { dir to runCatching { listRetrying(dir) } } }.awaitAll()
+            for ((dir, result) in results) {
                 foldersDone++
+                val items = result.getOrElse { e ->
+                    if (e is CancellationException) throw e
+                    if ((e as? WebDavException)?.isAuthError == true || normalize(dir) in rootSet) throw e
+                    failed += dir
+                    if (firstError == null) firstError = e.message ?: e.toString()
+                    null
+                } ?: continue
                 for (item in items) {
                     if (item.isDirectory) {
                         pending.addLast(item.path)
@@ -106,7 +134,26 @@ class WebDavClient(
             }
             progress?.invoke(foldersDone)
         }
-        found
+        ScanResult(found, failed, firstError)
+    }
+
+    /** [list] con hasta 3 intentos (los errores de red o del servidor suelen ser momentáneos). */
+    private suspend fun listRetrying(dir: String): List<DavItem> {
+        var last: Exception? = null
+        repeat(3) { attempt ->
+            if (attempt > 0) delay(attempt * 1000L)
+            try {
+                return list(dir)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: WebDavException) {
+                if (e.isAuthError) throw e
+                last = e
+            } catch (e: Exception) {
+                last = e
+            }
+        }
+        throw last ?: WebDavException.invalidResponse
     }
 
     companion object {

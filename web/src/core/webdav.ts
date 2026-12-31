@@ -119,11 +119,21 @@ export class WebDAVClient {
     return items.filter((i) => normalizePath(i.path) !== selfPath)
   }
 
-  /** Recorre recursivamente las carpetas y devuelve los ficheros de vídeo. */
-  async scanVideos(roots: string[], maxConcurrent = 6, progress?: (folders: number) => void): Promise<MediaFile[]> {
+  /**
+   * Recorre recursivamente las carpetas y devuelve los ficheros de vídeo.
+   *
+   * Una carpeta que falla (Real-Debrid a veces devuelve errores sueltos al hacer muchas peticiones
+   * seguidas) se reintenta y, si sigue fallando, se apunta en `failedFolders` y se sigue con el resto:
+   * así un fallo puntual no impide que entren los ficheros nuevos de las demás carpetas.
+   * Solo se lanza error si no se puede leer una raíz o la contraseña es incorrecta.
+   */
+  async scanVideos(roots: string[], maxConcurrent = 6, progress?: (folders: number) => void): Promise<ScanResult> {
     const pending = [...roots]
+    const rootSet = new Set(roots.map(normalizePath))
     const visited = new Set<string>()
     const found: MediaFile[] = []
+    const failedFolders: string[] = []
+    let firstError: string | undefined
     let foldersDone = 0
     while (pending.length) {
       const batch = pending.splice(0, maxConcurrent).filter((dir) => {
@@ -132,10 +142,19 @@ export class WebDAVClient {
         visited.add(key)
         return true
       })
-      const results = await Promise.all(batch.map((dir) => this.list(dir)))
-      for (const items of results) {
+      const results = await Promise.all(
+        batch.map((dir) => this.listRetrying(dir).then((items) => ({ dir, items }), (error: unknown) => ({ dir, error }))),
+      )
+      for (const r of results) {
         foldersDone++
-        for (const item of items) {
+        if ('error' in r) {
+          const e = r.error
+          if ((e instanceof WebDAVError && (e.status === 401 || e.status === 403)) || rootSet.has(normalizePath(r.dir))) throw e
+          failedFolders.push(r.dir)
+          firstError ??= e instanceof Error ? e.message : String(e)
+          continue
+        }
+        for (const item of r.items) {
           const name = item.path.replace(/\/$/, '').split('/').pop() ?? ''
           if (item.isDirectory) pending.push(item.path)
           else if (isVideo(name) && !isSample(name)) {
@@ -148,8 +167,32 @@ export class WebDAVClient {
       }
       progress?.(foldersDone)
     }
-    return found
+    return { files: found, failedFolders, firstError }
   }
+
+  /** `list` con hasta 3 intentos (los errores de red o del servidor suelen ser momentáneos). */
+  private async listRetrying(dir: string) {
+    let last: unknown
+    for (let attempt = 0; attempt < 3; attempt++) {
+      if (attempt) await new Promise((r) => setTimeout(r, attempt * 1000))
+      try {
+        return await this.list(dir)
+      } catch (e) {
+        if (e instanceof WebDAVError && (e.status === 401 || e.status === 403)) throw e
+        last = e
+      }
+    }
+    throw last
+  }
+}
+
+/** Resultado de explorar un servidor. */
+export interface ScanResult {
+  files: MediaFile[]
+  /** Carpetas que no se pudieron leer ni tras reintentar (su contenido no está en `files`). */
+  failedFolders: string[]
+  /** El primer error, para mostrarlo. */
+  firstError?: string
 }
 
 const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" }

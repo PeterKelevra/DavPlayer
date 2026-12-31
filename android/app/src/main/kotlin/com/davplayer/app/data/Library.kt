@@ -149,14 +149,28 @@ object Library {
             for (server in servers) {
                 val client = client(server.id) ?: continue
                 scanStatus = "Explorando ${server.name}…"
+                val previous = items.flatMap { it.files }.map { it.file }.filter { it.serverID == server.id }
                 try {
-                    files += client.scanVideos(server.rootPaths) { folders ->
+                    val result = client.scanVideos(server.rootPaths) { folders ->
                         scope.launch { scanStatus = "Explorando ${server.name}… $folders carpetas" }
                     }
+                    files += result.files
+                    if (result.failedFolders.isNotEmpty()) {
+                        // De las carpetas que no se pudieron leer se conserva lo que ya se conocía
+                        val prefixes = result.failedFolders.map { WebDavClient.normalize(it) + "/" }
+                        val found = result.files.map { it.id }.toHashSet()
+                        files += previous.filter { f ->
+                            f.id !in found && prefixes.any { WebDavClient.normalize(f.path).startsWith(it) }
+                        }
+                        val n = result.failedFolders.size
+                        lastError = "${server.name}: no se ${if (n == 1) "pudo" else "pudieron"} leer $n " +
+                            "${if (n == 1) "carpeta" else "carpetas"} (${result.firstError ?: "error"}). Vuelve a escanear más tarde."
+                    }
                 } catch (e: Exception) {
+                    if (e is kotlinx.coroutines.CancellationException) throw e
                     lastError = "${server.name}: ${e.message}"
-                    // Si falla un servidor, conservamos sus ficheros anteriores.
-                    files += items.flatMap { it.files }.map { it.file }.filter { it.serverID == server.id }
+                    // Si falla el servidor entero, conservamos sus ficheros anteriores.
+                    files += previous
                 }
             }
             // Los ficheros descargados siguen en el catálogo aunque desaparezcan del WebDAV.
