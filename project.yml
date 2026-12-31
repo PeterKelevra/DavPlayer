@@ -36,8 +36,8 @@ targets:
       path: App/Info.plist
       properties:
         CFBundleDisplayName: DavPlayer
-        CFBundleShortVersionString: "0.4.0"
-        CFBundleVersion: "17"
+        CFBundleShortVersionString: "0.4.1"
+        CFBundleVersion: "18"
         UILaunchScreen: {}
         UIApplicationSupportsIndirectInputEvents: true
         UISupportedInterfaceOrientations:
