@@ -12,6 +12,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
@@ -22,6 +23,16 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.foundation.focusable
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -33,6 +44,8 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.davplayer.app.data.Library
 import com.davplayer.app.ui.DavTheme
+import com.davplayer.app.ui.LocalIsTv
+import com.davplayer.app.ui.focusHighlight
 import com.davplayer.app.ui.formatTime
 import kotlinx.coroutines.delay
 import org.videolan.libvlc.util.VLCVideoLayout
@@ -81,11 +94,20 @@ enum class PlayerSheet { AUDIO, SUBTITLES, OPTIONS }
 
 @Composable
 private fun PlayerScreen(model: PlayerModel, onClose: () -> Unit) {
+    val isTv = LocalIsTv.current
     var controlsVisible by remember { mutableStateOf(true) }
     var sheet by remember { mutableStateOf<PlayerSheet?>(null) }
     var interaction by remember { mutableIntStateOf(0) }
+    // Mando: con los controles ocultos, izquierda/derecha saltan ±10 s (se ve la barra de progreso)
+    // en vez de moverse entre botones.
+    var seeking by remember { mutableStateOf(false) }
+    val root = remember { FocusRequester() }
+    val playButton = remember { FocusRequester() }
 
-    BackHandler { onClose() }
+    // En la tele, Atrás con los controles a la vista los oculta; si no, cierra
+    BackHandler {
+        if (isTv && controlsVisible && !seeking) controlsVisible = false else onClose()
+    }
     LaunchedEffect(model.ended) { if (model.ended) onClose() }
 
     // Los controles se ocultan solos mientras se reproduce (nunca con un panel abierto).
@@ -96,7 +118,48 @@ private fun PlayerScreen(model: PlayerModel, onClose: () -> Unit) {
         }
     }
 
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
+    // Con los controles a la vista se selecciona Pausa; al ocultarse, la selección vuelve a la pantalla
+    // para seguir recibiendo las teclas del mando.
+    LaunchedEffect(controlsVisible, seeking, sheet) {
+        if (!isTv || sheet != null) return@LaunchedEffect
+        runCatching { if (controlsVisible && !seeking) playButton.requestFocus() else root.requestFocus() }
+    }
+    LaunchedEffect(controlsVisible) { if (!controlsVisible) seeking = false }
+
+    fun show() { controlsVisible = true; interaction++ }
+
+    Box(
+        Modifier.fillMaxSize().background(Color.Black)
+            .focusRequester(root)
+            .focusable()
+            .onPreviewKeyEvent { event ->
+                if (event.type != KeyEventType.KeyDown || sheet != null) return@onPreviewKeyEvent false
+                when (event.key) {
+                    Key.MediaPlayPause, Key.MediaPlay, Key.MediaPause -> {
+                        if (event.key == Key.MediaPlay && model.isPlaying) return@onPreviewKeyEvent true
+                        if (event.key == Key.MediaPause && !model.isPlaying) return@onPreviewKeyEvent true
+                        model.togglePlay(); show(); true
+                    }
+                    Key.MediaFastForward -> { model.skip(10); seeking = !controlsVisible || seeking; show(); true }
+                    Key.MediaRewind -> { model.skip(-10); seeking = !controlsVisible || seeking; show(); true }
+                    Key.DirectionLeft, Key.DirectionRight -> {
+                        if (controlsVisible && !seeking) return@onPreviewKeyEvent false   // moverse entre botones
+                        model.skip(if (event.key == Key.DirectionLeft) -10 else 10)
+                        seeking = true; show(); true
+                    }
+                    Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
+                        if (controlsVisible && !seeking) return@onPreviewKeyEvent false   // pulsa el botón seleccionado
+                        if (!controlsVisible) model.togglePlay()
+                        seeking = false; show(); true
+                    }
+                    Key.DirectionUp, Key.DirectionDown -> {
+                        if (controlsVisible && !seeking) return@onPreviewKeyEvent false
+                        seeking = false; show(); true
+                    }
+                    else -> false
+                }
+            }
+    ) {
         AndroidView(
             factory = { ctx -> VLCVideoLayout(ctx).also { model.attach(it) } },
             modifier = Modifier.fillMaxSize(),
@@ -149,6 +212,7 @@ private fun PlayerScreen(model: PlayerModel, onClose: () -> Unit) {
                     CircleButton(
                         if (model.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                         if (model.isPlaying) "Pausa" else "Reproducir", size = 84.dp,
+                        modifier = Modifier.focusRequester(playButton),
                     ) { model.togglePlay(); interaction++ }
                     CircleButton(Icons.Rounded.Forward10, "Adelante 10 s", size = 64.dp) { model.skip(10); interaction++ }
                 }
@@ -161,13 +225,13 @@ private fun PlayerScreen(model: PlayerModel, onClose: () -> Unit) {
 }
 
 @Composable
-fun CircleButton(icon: ImageVector, description: String, onClick: () -> Unit) = CircleButton(icon, description, 48.dp, onClick)
+fun CircleButton(icon: ImageVector, description: String, onClick: () -> Unit) = CircleButton(icon, description, 48.dp, onClick = onClick)
 
 @Composable
-fun CircleButton(icon: ImageVector, description: String, size: Dp, onClick: () -> Unit) {
+fun CircleButton(icon: ImageVector, description: String, size: Dp, modifier: Modifier = Modifier, onClick: () -> Unit) {
     IconButton(
         onClick = onClick,
-        modifier = Modifier.size(size).clip(CircleShape).background(Color.Black.copy(alpha = 0.45f)),
+        modifier = modifier.focusHighlight(CircleShape).size(size).clip(CircleShape).background(Color.Black.copy(alpha = 0.45f)),
     ) {
         Icon(icon, description, tint = Color.White, modifier = Modifier.size(size * 0.55f))
     }
@@ -175,11 +239,45 @@ fun CircleButton(icon: ImageVector, description: String, size: Dp, onClick: () -
 
 @Composable
 private fun ProgressBar(model: PlayerModel, modifier: Modifier, onInteract: () -> Unit) {
+    val isTv = LocalIsTv.current
     var dragging by remember { mutableStateOf<Float?>(null) }
+    // Mando: posición elegida con izquierda/derecha (ms); se salta a ella al dejar de pulsar
+    var pending by remember { mutableStateOf<Long?>(null) }
     val length = model.length.coerceAtLeast(1)
-    val fraction = dragging ?: (model.time.toFloat() / length)
-    Column(modifier.fillMaxWidth()) {
+    LaunchedEffect(pending) {
+        val target = pending ?: return@LaunchedEffect
+        delay(900)
+        model.seek(target)
+        pending = null
+    }
+    val fraction = dragging ?: pending?.let { it.toFloat() / length } ?: (model.time.toFloat() / length)
+    // En la tele la barra se selecciona con el mando (el Slider de Material no aplica el salto con las
+    // flechas, así que se maneja aquí): 10 s por pulsación, más si se mantiene pulsado
+    val tvControl = if (!isTv) Modifier else Modifier
+        .focusHighlight(RoundedCornerShape(10.dp), scale = 1f)
+        .onKeyEvent { e ->
+            if (e.type != KeyEventType.KeyDown) return@onKeyEvent false
+            when (e.key) {
+                Key.DirectionLeft, Key.DirectionRight -> {
+                    val repeat = e.nativeKeyEvent.repeatCount.coerceAtMost(25)
+                    val step = 10_000L + repeat * 2_000L   // de 10 s a 1 min manteniendo pulsado
+                    val base = pending ?: model.time
+                    pending = (base + if (e.key == Key.DirectionLeft) -step else step).coerceIn(0, length - 1000)
+                    onInteract(); true
+                }
+                Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
+                    val target = pending
+                    if (target != null) { model.seek(target); pending = null } else model.togglePlay()
+                    onInteract(); true
+                }
+                else -> false
+            }
+        }
+        .focusable()
+        .padding(horizontal = 8.dp)
+    Column(modifier.fillMaxWidth().then(tvControl)) {
         Slider(
+            modifier = Modifier.focusProperties { canFocus = !isTv },
             value = fraction.coerceIn(0f, 1f),
             onValueChange = { dragging = it; onInteract() },
             onValueChangeFinished = { dragging?.let { model.seek((it * length).toLong()) }; dragging = null },

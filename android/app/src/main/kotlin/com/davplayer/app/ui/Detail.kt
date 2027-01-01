@@ -1,3 +1,5 @@
+@file:OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+
 package com.davplayer.app.ui
 
 import android.content.ActivityNotFoundException
@@ -21,6 +23,9 @@ import androidx.compose.material.icons.automirrored.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -62,16 +67,28 @@ fun DetailScreen(nav: NavController, itemID: String, anchorFileID: String?) {
     val seasons = item.files.map { it.season ?: 1 }.distinct().sorted()
     var season by rememberSaveable(item.id) { mutableIntStateOf(seasons.firstOrNull() ?: 1) }
 
+    // En la tele, desde los botones de arriba (superpuestos a la imagen) la flecha abajo no encontraba
+    // el listado: se le indica a mano, y vuelve a lo último seleccionado en él
+    val listFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    // Al seleccionar «Reproducir» al entrar, la lista se desplazaba y escondía la cabecera:
+    // se vuelve arriba (el botón sigue a la vista)
+    if (LocalIsTv.current) LaunchedEffect(item.id) {
+        kotlinx.coroutines.delay(400)
+        if (listState.firstVisibleItemIndex <= 3) listState.animateScrollToItem(0)
+    }
     Box(Modifier.fillMaxSize()) {
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 32.dp)) {
+        LazyColumn(
+            Modifier.fillMaxSize().focusRequester(listFocus).focusRestorer(),
+            state = listState,
+            contentPadding = PaddingValues(bottom = 32.dp),
+        ) {
             item { Header(item, nav) }
             item {
-                item.meta?.description?.let {
-                    Text(it, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
-                }
+                item.meta?.description?.let { Description(it) }
             }
             if (item.kind == MediaKind.MOVIE) {
-                items(item.files, key = { it.id }) { f -> FileActions(item, f, nav, compact = false) }
+                items(item.files, key = { it.id }) { f -> FileActions(item, f, nav, compact = false, focusFirst = f == item.files.first()) }
             } else {
                 item {
                     Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -79,9 +96,10 @@ fun DetailScreen(nav: NavController, itemID: String, anchorFileID: String?) {
                         SeasonDownloadButton(item, item.files.filter { (it.season ?: 1) == season })
                     }
                 }
-                items(episodeGroups(item.files.filter { (it.season ?: 1) == season }), key = { it.first().id }) { files ->
+                val groups = episodeGroups(item.files.filter { (it.season ?: 1) == season })
+                items(groups, key = { it.first().id }) { files ->
                     // Como en iOS y web: capítulo y sinopsis arriba y una fila de opciones por cada fichero
-                    EpisodeVersions(item, files, nav)
+                    EpisodeVersions(item, files, nav, focusFirst = files === groups.first())
                 }
             }
             if (item.meta?.cast?.isNotEmpty() == true) item {
@@ -92,12 +110,14 @@ fun DetailScreen(nav: NavController, itemID: String, anchorFileID: String?) {
         }
         // Barra superior flotante sobre la imagen.
         Row(Modifier.fillMaxWidth().statusBarsPadding().padding(8.dp)) {
-            FilledTonalIconButton(onClick = { nav.popBackStack() }, colors = overlayButtonColors()) {
+            FilledTonalIconButton(onClick = { nav.popBackStack() }, colors = overlayButtonColors(),
+                modifier = Modifier.focusProperties { down = listFocus }.focusHighlight(CircleShape)) {
                 Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Atrás")
             }
             Spacer(Modifier.weight(1f))
             Box {
-                FilledTonalIconButton(onClick = { menu = true }, colors = overlayButtonColors()) { Icon(Icons.Rounded.MoreVert, "Más") }
+                FilledTonalIconButton(onClick = { menu = true }, colors = overlayButtonColors(),
+                    modifier = Modifier.focusProperties { down = listFocus }.focusHighlight(CircleShape)) { Icon(Icons.Rounded.MoreVert, "Más") }
                 DropdownMenu(menu, onDismissRequest = { menu = false }) {
                     DropdownMenuItem(
                         text = { Text("Editar identificación") }, leadingIcon = { Icon(Icons.Rounded.Edit, null) },
@@ -161,16 +181,41 @@ private fun Header(item: LibraryItem, nav: NavController) {
     }
 }
 
+/**
+ * Sinopsis. En la tele se puede seleccionar (y al pulsarla se despliega entera): entre los botones
+ * de arriba y los capítulos solo hay imagen y texto, y si el primer capítulo quedaba fuera de la
+ * pantalla, la flecha abajo no encontraba a dónde ir.
+ */
+@Composable
+private fun Description(text: String) {
+    if (!LocalIsTv.current) {
+        Text(text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+        return
+    }
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    Text(
+        text,
+        style = MaterialTheme.typography.bodyMedium,
+        maxLines = if (expanded) Int.MAX_VALUE else 3,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+            .focusHighlight(RoundedCornerShape(8.dp), scale = 1f)
+            .clip(RoundedCornerShape(8.dp))
+            .clickable { expanded = !expanded }
+            .padding(horizontal = 8.dp, vertical = 6.dp),
+    )
+}
+
 /** Botón de reproducir a todo el ancho, descarga y menú de acciones de un fichero. */
 @Composable
-private fun FileActions(item: LibraryItem, f: LibraryFile, nav: NavController, compact: Boolean) {
+private fun FileActions(item: LibraryItem, f: LibraryFile, nav: NavController, compact: Boolean, focusFirst: Boolean = false) {
     val context = LocalContext.current
     val p = Library.progress[f.id]
     val resumable = p != null && !p.isWatched && p.position > 30
     Column(Modifier.padding(horizontal = if (compact) 0.dp else 16.dp, vertical = if (compact) 0.dp else 6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             if (!compact) {
-                Button(onClick = { context.play(item.id, f.id) }, modifier = Modifier.weight(1f).height(48.dp)) {
+                Button(onClick = { context.play(item.id, f.id) }, modifier = Modifier.weight(1f).height(48.dp).initialFocus(focusFirst)) {
                     Icon(Icons.Rounded.PlayArrow, null)
                     Spacer(Modifier.width(6.dp))
                     Text(if (resumable) "Continuar" else "Reproducir", fontWeight = FontWeight.SemiBold)
@@ -249,6 +294,7 @@ fun openInVLC(context: Context, item: LibraryItem, f: LibraryFile) {
 
 @Composable
 private fun DownloadButton(item: LibraryItem, f: LibraryFile) {
+    if (LocalIsTv.current) return   // en la tele no se descarga
     val r = Downloads.record(f.file)
     var confirm by remember { mutableStateOf(false) }
     Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
@@ -285,6 +331,7 @@ private fun DownloadButton(item: LibraryItem, f: LibraryFile) {
 
 @Composable
 private fun SeasonDownloadButton(item: LibraryItem, files: List<LibraryFile>) {
+    if (LocalIsTv.current) return
     val pending = files.filter {
         val state = Downloads.record(it.file)?.state
         state == null || state == Downloads.State.FAILED || state == Downloads.State.PAUSED
@@ -349,51 +396,63 @@ private fun episodeGroups(files: List<LibraryFile>): List<List<LibraryFile>> {
  * con Reproducir, calidad, tamaño, descargar y el menú. Igual que en iOS y web.
  */
 @Composable
-private fun EpisodeVersions(item: LibraryItem, files: List<LibraryFile>, nav: NavController) {
+private fun EpisodeVersions(item: LibraryItem, files: List<LibraryFile>, nav: NavController, focusFirst: Boolean = false) {
     val first = files.first()
     val ep = item.meta?.episodes?.firstOrNull { it.season == (first.season ?: 1) && it.episode == first.episode }
     // La barra de la miniatura muestra la versión vista más recientemente
     val p = files.mapNotNull { Library.progress[it.id] }.maxByOrNull { it.updatedAt }
-    Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
-        Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.Top) {
-            Box(Modifier.width(128.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp))) {
-                RemoteImage(ep?.thumbnail ?: item.meta?.background, Modifier.fillMaxSize()) { PosterPlaceholder("") }
-                if (p != null) LinearProgressIndicator(
-                    progress = { p.fraction.toFloat() },
-                    modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(3.dp),
-                    trackColor = Color.Black.copy(alpha = 0.5f),
-                )
+    // En pantallas anchas (tele, tablet) las versiones con su botón van bajo la sinopsis, junto a la
+    // miniatura; en el móvil, en una línea aparte debajo
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+        val wide = maxWidth >= 600.dp
+        Column {
+            Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.Top) {
+                Box(Modifier.width(if (wide) 160.dp else 128.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp))) {
+                    RemoteImage(ep?.thumbnail ?: item.meta?.background, Modifier.fillMaxSize()) { PosterPlaceholder("") }
+                    if (p != null) LinearProgressIndicator(
+                        progress = { p.fraction.toFloat() },
+                        modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(3.dp),
+                        trackColor = Color.Black.copy(alpha = 0.5f),
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        (first.episode?.let { "$it. " } ?: "") + (ep?.name ?: first.file.fileName),
+                        style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    )
+                    if (files.size > 1) {
+                        Text("${files.size} versiones", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    // Sinopsis bajo el título, junto a la miniatura (como en iOS y web)
+                    ep?.overview?.let {
+                        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
+                    }
+                    if (wide) {
+                        Spacer(Modifier.height(6.dp))
+                        files.forEach { f -> VersionRow(item, f, nav, focusFirst && f == files.first(), inline = true) }
+                    }
+                }
             }
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    (first.episode?.let { "$it. " } ?: "") + (ep?.name ?: first.file.fileName),
-                    style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                )
-                if (files.size > 1) {
-                    Text("${files.size} versiones", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                // Sinopsis bajo el título, junto a la miniatura (como en iOS y web)
-                ep?.overview?.let {
-                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
-                }
+            if (!wide) {
+                Spacer(Modifier.height(6.dp))
+                files.forEach { f -> VersionRow(item, f, nav, focusFirst && f == files.first()) }
             }
         }
-        Spacer(Modifier.height(6.dp))
-        files.forEach { f -> VersionRow(item, f, nav) }
     }
 }
 
 /** Una versión de un episodio: Reproducir, calidad · tamaño, descargar y menú. */
 @Composable
-private fun VersionRow(item: LibraryItem, f: LibraryFile, nav: NavController) {
+private fun VersionRow(item: LibraryItem, f: LibraryFile, nav: NavController, focusFirst: Boolean = false, inline: Boolean = false) {
     val context = LocalContext.current
     val p = Library.progress[f.id]
     val resumable = p != null && !p.isWatched && p.position > 30
-    Column(Modifier.padding(start = 16.dp, end = 8.dp, top = 2.dp)) {
+    Column(Modifier.padding(start = if (inline) 0.dp else 16.dp, end = if (inline) 0.dp else 8.dp, top = 2.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            FilledTonalButton(onClick = { context.play(item.id, f.id) }, contentPadding = PaddingValues(horizontal = 12.dp), modifier = Modifier.height(36.dp)) {
+            FilledTonalButton(onClick = { context.play(item.id, f.id) }, contentPadding = PaddingValues(horizontal = 12.dp),
+                modifier = Modifier.height(36.dp).initialFocus(focusFirst).focusHighlight(RoundedCornerShape(50), scale = 1.04f)) {
                 Icon(Icons.Rounded.PlayArrow, null, Modifier.size(18.dp))
                 Spacer(Modifier.width(4.dp))
                 // «Continuar» y «Reproducir» con el mismo ancho: se reserva el de la palabra más larga

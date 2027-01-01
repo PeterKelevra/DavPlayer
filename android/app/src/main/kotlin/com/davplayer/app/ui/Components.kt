@@ -67,9 +67,9 @@ fun PosterCard(item: LibraryItem, modifier: Modifier = Modifier, onClick: () -> 
     val progress = item.files.firstNotNullOfOrNull { Library.progress[it.id] }
     Column(modifier) {
         Card(
-            onClick = onClick,
+            onClick = { TvFocus.lastOpened = item.id; onClick() },
             shape = RoundedCornerShape(10.dp),
-            modifier = Modifier.fillMaxWidth().aspectRatio(2f / 3f),
+            modifier = Modifier.fillMaxWidth().aspectRatio(2f / 3f).restoreFocus(item.id).focusHighlight(RoundedCornerShape(10.dp)),
         ) {
             Box(Modifier.fillMaxSize()) {
                 RemoteImage(item.meta?.poster, Modifier.fillMaxSize()) { PosterPlaceholder(item.displayName) }

@@ -8,6 +8,10 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
 
+    <!-- También para Android TV / Google TV: no hace falta pantalla táctil y no es solo para TV. -->
+    <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+    <uses-feature android:name="android.software.leanback" android:required="false" />
+
     <!-- Para comprobar si VLC está instalado (Android 11+). -->
     <queries>
         <package android:name="org.videolan.vlc" />
@@ -19,6 +23,7 @@
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher"
         android:label="DavPlayer"
+        android:banner="@drawable/tv_banner"
         android:theme="@style/Theme.DavPlayer"
         android:usesCleartextTraffic="true"
         android:enableOnBackInvokedCallback="true">
@@ -30,6 +35,8 @@
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+                <!-- Aparece en el lanzador de Android TV / Google TV -->
+                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
             </intent-filter>
         </activity>
 

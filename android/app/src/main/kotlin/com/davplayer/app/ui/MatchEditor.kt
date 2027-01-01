@@ -120,13 +120,13 @@ fun MatchEditorScreen(nav: NavController, itemID: String, initialFileIDs: List<S
             item {
                 Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
-                        title, { title = it }, label = { Text("Título") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                        title, { title = it }, label = { Text("Título") }, singleLine = true, modifier = Modifier.fillMaxWidth().tvTextFieldNavigation(),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                         keyboardActions = KeyboardActions(onSearch = { scope.launch { search() } }),
                     )
                     OutlinedTextField(
                         yearText, { yearText = it.filter(Char::isDigit).take(4) }, label = { Text("Año (opcional)") }, singleLine = true,
-                        modifier = Modifier.fillMaxWidth(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.fillMaxWidth().tvTextFieldNavigation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     )
                     SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
                         listOf(MediaKind.MOVIE to "Película", MediaKind.SERIES to "Serie").forEachIndexed { i, (k, label) ->

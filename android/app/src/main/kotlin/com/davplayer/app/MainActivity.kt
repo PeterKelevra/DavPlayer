@@ -15,6 +15,11 @@ import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.foundation.focusGroup
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.navigation.NavController
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -95,20 +100,23 @@ private fun AppRoot(start: String) {
     val nav = rememberNavController()
     val backStack by nav.currentBackStackEntryAsState()
     val route = backStack?.destination?.route
+    val isTv = LocalIsTv.current
+    // En la tele no hay Descargas (poco espacio y se ve directamente del servidor)
+    val shownTabs = if (isTv) tabs.filter { it.route != "downloads" } else tabs
+    val onTab = shownTabs.any { it.route == route }
+    fun open(tab: Tab) = nav.navigate(tab.route) {
+        popUpTo(nav.graph.findStartDestination().id) { saveState = true }
+        launchSingleTop = true
+        restoreState = true
+    }
     Scaffold(
         bottomBar = {
-            if (tabs.any { it.route == route }) {
+            if (onTab && !isTv) {
                 NavigationBar {
-                    tabs.forEach { tab ->
+                    shownTabs.forEach { tab ->
                         NavigationBarItem(
                             selected = route == tab.route,
-                            onClick = {
-                                nav.navigate(tab.route) {
-                                    popUpTo(nav.graph.findStartDestination().id) { saveState = true }
-                                    launchSingleTop = true
-                                    restoreState = true
-                                }
-                            },
+                            onClick = { open(tab) },
                             icon = { Icon(tab.icon, null) },
                             // Una sola línea: con letra grande «Descargas» se partía en dos
                             label = {
@@ -127,7 +135,52 @@ private fun AppRoot(start: String) {
         },
         contentWindowInsets = WindowInsets(0),
     ) { padding ->
-        NavHost(nav, startDestination = start, modifier = Modifier.padding(padding)) {
+      val content = remember { androidx.compose.ui.focus.FocusRequester() }
+      var contentFocused by remember { mutableStateOf(false) }
+      var railFocused by remember { mutableStateOf(false) }
+      Row(Modifier.padding(padding)) {
+        // En la tele, menú lateral (en horizontal sobra ancho y falta alto)
+        if (onTab && isTv) {
+            // Al entrar en el menú con el mando, la selección va a la pestaña actual (no a la más cercana)
+            val itemRequesters = remember { shownTabs.associate { it.route to androidx.compose.ui.focus.FocusRequester() } }
+            NavigationRail(
+                Modifier.padding(vertical = 24.dp)
+                    .onFocusChanged { railFocused = it.hasFocus }
+                    .focusProperties {
+                        @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+                        enter = { itemRequesters[route] ?: androidx.compose.ui.focus.FocusRequester.Default }
+                    }
+                    .focusGroup()
+            ) {
+                Spacer(Modifier.weight(1f))
+                shownTabs.forEach { tab ->
+                    NavigationRailItem(
+                        selected = route == tab.route,
+                        onClick = { open(tab) },
+                        icon = { Icon(tab.icon, null) },
+                        label = { Text(tab.label, maxLines = 1) },
+                        modifier = Modifier.padding(vertical = 4.dp)
+                            .focusRequester(itemRequesters.getValue(tab.route))
+                            .focusHighlight(androidx.compose.foundation.shape.RoundedCornerShape(16.dp), scale = 1f),
+                    )
+                }
+                Spacer(Modifier.weight(1f))
+            }
+        }
+        // En la tele, si tras cambiar de pantalla no queda nada seleccionado, se selecciona lo primero
+        // (si no, el mando no movería nada)
+        LaunchedEffect(route) {
+            if (!isTv) return@LaunchedEffect
+            kotlinx.coroutines.delay(400)
+            if (!contentFocused && !railFocused) runCatching { content.requestFocus() }
+        }
+        NavHost(
+            nav, startDestination = start,
+            modifier = Modifier.weight(1f)
+                .focusRequester(content)
+                .onFocusChanged { contentFocused = it.hasFocus }
+                .focusGroup(),
+        ) {
             composable("home") { HomeScreen(nav) }
             composable("movies") { LibraryScreen(nav, MediaKind.MOVIE) }
             composable("series") { LibraryScreen(nav, MediaKind.SERIES) }
@@ -163,5 +216,6 @@ private fun AppRoot(start: String) {
                 arguments = listOf(navArgument("id") { type = NavType.StringType; nullable = true; defaultValue = null }),
             ) { entry -> ServerEditScreen(nav, entry.arguments?.getString("id")) }
         }
+      }
     }
 }

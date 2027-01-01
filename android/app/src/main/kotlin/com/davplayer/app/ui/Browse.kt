@@ -24,6 +24,14 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -70,16 +78,24 @@ fun homeCollections(): List<ItemCollection> {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(nav: NavController) {
+    val isTv = LocalIsTv.current
     val scope = rememberCoroutineScope()
     val collections = homeCollections()
     val cont = Library.continueWatching
     Column(Modifier.fillMaxSize()) {
         ScreenHeader("Inicio") {
-            IconButton(onClick = { scope.launch { Library.scan() } }, enabled = !Library.isScanning) {
-                Icon(Icons.Rounded.Refresh, "Escanear")
+            // El propio botón gira mientras se escanea (como en la web)
+            val spin = rememberInfiniteTransition(label = "scan")
+            val angle by spin.animateFloat(0f, 360f, infiniteRepeatable(tween(1000, easing = LinearEasing)), label = "angle")
+            // Sin desactivarlo al escanear: en la tele un botón desactivado pierde la selección
+            // (scan() ya ignora la pulsación si hay un escaneo en marcha)
+            IconButton(onClick = { scope.launch { Library.scan() } }) {
+                Icon(Icons.Rounded.Refresh, "Escanear", Modifier.graphicsLayer { rotationZ = if (Library.isScanning) angle else 0f })
             }
         }
-        PullToRefreshBox(isRefreshing = Library.isScanning, onRefresh = { scope.launch { Library.scan() } }) {
+        // Deslizar hacia abajo para escanear solo en el móvil (en la tele su indicador se quedaba flotando
+        // al moverse con el mando); el giro se ve en el botón, así que el indicador no se queda fijo
+        val list = @Composable {
             LazyColumn(contentPadding = PaddingValues(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
                 if (Library.servers.isEmpty()) item {
                     EmptyState(
@@ -91,20 +107,22 @@ fun HomeScreen(nav: NavController) {
                 item { ScanStatus() }
                 if (cont.isNotEmpty()) item {
                     RowHeader("Continuar viendo", null, nav)
-                    LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    LazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = if (isTv) 8.dp else 0.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         items(cont, key = { it.second.id }) { (item, file) -> ContinueCard(item, file, nav) }
                     }
                 }
                 items(collections, key = { it.title }) { c ->
                     RowHeader(c.title, c, nav)
-                    LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    LazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = if (isTv) 8.dp else 0.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         items(c.items.take(ROW_LIMIT), key = { it.id }) { item ->
-                            PosterCard(item, Modifier.width(120.dp)) { nav.openItem(item.id) }
+                            PosterCard(item, Modifier.width(if (isTv) 150.dp else 120.dp)) { nav.openItem(item.id) }
                         }
                     }
                 }
             }
         }
+        if (isTv) list()
+        else PullToRefreshBox(isRefreshing = false, onRefresh = { scope.launch { Library.scan() } }) { list() }
     }
 }
 
@@ -142,11 +160,11 @@ private fun ContinueCard(item: LibraryItem, file: LibraryFile, nav: NavControlle
     val context = androidx.compose.ui.platform.LocalContext.current
     val p = Library.progress[file.id]
     val episode = item.meta?.episodes?.firstOrNull { it.season == file.season && it.episode == file.episode }
-    Column(Modifier.width(220.dp)) {
+    Column(Modifier.width(if (LocalIsTv.current) 280.dp else 220.dp)) {
         Card(
             onClick = { context.play(item.id, file.id) },
             shape = RoundedCornerShape(10.dp),
-            modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f),
+            modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f).focusHighlight(RoundedCornerShape(10.dp)),
         ) {
             Box(Modifier.fillMaxSize()) {
                 RemoteImage(episode?.thumbnail ?: item.meta?.background ?: item.meta?.poster, Modifier.fillMaxSize()) {
@@ -197,7 +215,7 @@ fun CollectionScreen(nav: NavController, title: String) {
 @Composable
 fun PosterGrid(items: List<LibraryItem>, nav: NavController, modifier: Modifier = Modifier) {
     LazyVerticalGrid(
-        columns = GridCells.Adaptive(110.dp),
+        columns = GridCells.Adaptive(if (LocalIsTv.current) 150.dp else 110.dp),
         contentPadding = PaddingValues(16.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -237,7 +255,7 @@ fun LibraryScreen(nav: NavController, kind: MediaKind) {
 
     Column(Modifier.fillMaxSize()) {
         ScreenHeader(if (kind == MediaKind.MOVIE) "Películas" else "Series") {
-            IconButton(onClick = { onlyDownloaded = !onlyDownloaded }) {
+            if (!LocalIsTv.current) IconButton(onClick = { onlyDownloaded = !onlyDownloaded }) {
                 Icon(
                     if (onlyDownloaded) Icons.Rounded.DownloadDone else Icons.Rounded.Download,
                     "Solo descargadas", tint = if (onlyDownloaded) Downloaded else LocalContentColor.current,
@@ -267,15 +285,7 @@ fun LibraryScreen(nav: NavController, kind: MediaKind) {
                 }
             }
         }
-        OutlinedTextField(
-            value = query, onValueChange = { query = it },
-            placeholder = { Text("Buscar") },
-            leadingIcon = { Icon(Icons.Rounded.Search, null) },
-            trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { query = "" }) { Icon(Icons.Rounded.Close, "Borrar") } },
-            singleLine = true,
-            shape = RoundedCornerShape(12.dp),
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-        )
+        SearchField(query) { query = it }
         if (genre != null) {
             AssistChip(
                 onClick = { genre = null }, label = { Text(genre!!) },
@@ -295,6 +305,56 @@ fun LibraryScreen(nav: NavController, kind: MediaKind) {
             PosterGrid(shown, nav)
         }
     }
+}
+
+/**
+ * Buscador. En la tele es un botón: con el mando, pasar por un campo de texto abriría el teclado
+ * y se quedaría con las flechas. Al pulsarlo se convierte en el campo (con el teclado) y, al salir
+ * de él, vuelve a ser un botón.
+ */
+@Composable
+private fun SearchField(query: String, onChange: (String) -> Unit) {
+    val isTv = LocalIsTv.current
+    var editing by remember { mutableStateOf(false) }
+    val field = remember { androidx.compose.ui.focus.FocusRequester() }
+    if (isTv && !editing) {
+        OutlinedButton(
+            onClick = { editing = true },
+            shape = RoundedCornerShape(12.dp),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+        ) {
+            Icon(Icons.Rounded.Search, null)
+            Spacer(Modifier.width(12.dp))
+            Text(query.ifEmpty { "Buscar" }, color = if (query.isEmpty()) MaterialTheme.colorScheme.onSurfaceVariant else LocalContentColor.current,
+                modifier = Modifier.weight(1f))
+        }
+        return
+    }
+    // Solo vuelve a ser botón al salir del campo después de haber entrado (al aparecer aún no tiene la selección)
+    var hadFocus by remember { mutableStateOf(false) }
+    LaunchedEffect(editing) { if (editing) { hadFocus = false; runCatching { field.requestFocus() } } }
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
+    OutlinedTextField(
+        value = query, onValueChange = onChange,
+        // En la tele, «Buscar» en el teclado y las flechas arriba/abajo salen del campo (si no, se queda atrapado)
+        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
+        keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = {
+            if (isTv) focusManager.moveFocus(androidx.compose.ui.focus.FocusDirection.Down)
+        }),
+        placeholder = { Text("Buscar") },
+        leadingIcon = { Icon(Icons.Rounded.Search, null) },
+        trailingIcon = { if (query.isNotEmpty()) IconButton(onClick = { onChange("") }) { Icon(Icons.Rounded.Close, "Borrar") } },
+        singleLine = true,
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
+            .focusRequester(field)
+            .tvTextFieldNavigation()
+            .onFocusChanged {
+                if (it.hasFocus) hadFocus = true
+                else if (editing && hadFocus) editing = false
+            },
+    )
 }
 
 /** Lista de descargas con espacio usado y libre. */

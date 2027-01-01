@@ -38,7 +38,27 @@ private val scheme = darkColorScheme(
     error = Color(0xFFFF453A),
 )
 
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+private val tvRipple = androidx.compose.material3.RippleConfiguration(
+    color = Color.White,
+    rippleAlpha = androidx.compose.material.ripple.RippleAlpha(
+        draggedAlpha = 0.16f, focusedAlpha = 0.32f, hoveredAlpha = 0.08f, pressedAlpha = 0.24f,
+    ),
+)
+
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun DavTheme(content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = scheme, content = content)
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val isTv = androidx.compose.runtime.remember { context.isTelevision() }
+    MaterialTheme(colorScheme = scheme) {
+        // En la tele, el elemento seleccionado con el mando se marca con un velo blanco bien visible
+        // (el de Material, pensado para teclado, apenas se distingue)
+        val ripple = if (isTv) tvRipple else androidx.compose.material3.LocalRippleConfiguration.current
+        androidx.compose.runtime.CompositionLocalProvider(
+            LocalIsTv provides isTv,
+            androidx.compose.material3.LocalRippleConfiguration provides ripple,
+            content = content,
+        )
+    }
 }

@@ -12,6 +12,7 @@ import androidx.compose.runtime.setValue
 import com.davplayer.app.data.Downloads
 import com.davplayer.app.data.Library
 import com.davplayer.app.data.Subtitles
+import com.davplayer.app.ui.isTelevision
 import com.davplayer.core.LibraryFile
 import com.davplayer.core.LibraryItem
 import org.videolan.libvlc.LibVLC
@@ -24,11 +25,22 @@ import kotlin.math.roundToLong
 
 data class TrackOption(val id: Int, val name: String)
 
+/**
+ * Opciones de libVLC. En la tele el audio sale por OpenSL ES: con AudioTrack, VLC abría las pistas
+ * 5.1 (E-AC3, AC3…) como 5.1 directo por HDMI y, si la tele no lo admite, no se oía nada.
+ * OpenSL ES mezcla siempre a estéreo a través del mezclador de Android, como en el móvil.
+ */
+private fun vlcOptions(context: Context): ArrayList<String> {
+    val options = arrayListOf("--http-reconnect", "--audio-time-stretch")
+    if (context.isTelevision()) options += "--aout=opensles"
+    return options
+}
+
 private val softwareDecoded = setOf("avi", "divx", "mpg", "mpeg", "wmv", "flv")
 
 /** Envuelve el MediaPlayer de libVLC y expone su estado a Compose. */
 class PlayerModel(context: Context, val item: LibraryItem, val file: LibraryFile, private val fromStart: Boolean) {
-    private val libVLC = LibVLC(context, arrayListOf("--http-reconnect", "--audio-time-stretch"))
+    private val libVLC = LibVLC(context, vlcOptions(context))
     private val player = MediaPlayer(libVLC)
 
     var isPlaying by mutableStateOf(false); private set
