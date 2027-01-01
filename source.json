@@ -19,6 +19,15 @@
       "screenshots": [],
       "versions": [
         {
+          "version": "0.4.2",
+          "buildVersion": "19",
+          "date": "2027-01-01",
+          "localizedDescription": "Android: la misma app sirve para Android TV / Google TV (navegación con el mando, menú lateral, reproductor y barra de progreso con el mando, audio en estéreo en la tele). El botón de escanear gira mientras escanea.",
+          "downloadURL": "https://github.com/PeterKelevra/DavPlayer/releases/download/v0.4.2/DavPlayer-0.4.2.ipa",
+          "size": 50998297,
+          "minOSVersion": "17.0"
+        },
+        {
           "version": "0.4.1",
           "buildVersion": "18",
           "date": "2026-12-31",
